@@ -52,7 +52,18 @@ spec:
         # Commands to agents. Each agent provisions its own subscription at runtime, named
         # after its agent ID with a correlation filter on AgentId, so none is declared here.
         - name: velotime-agent-control
-          subscriptions: []
+          subscriptions:
+            - name: x2-sola-dev
+              requiresSession: false
+              rules:
+                - name: PauseAgentCommand
+                  sqlFilter: MessageName = 'PauseAgentCommand'
+                - name: ResumeAgentCommand
+                  sqlFilter: MessageName = 'ResumeAgentCommand'
+                - name: ReportCapabilitiesCommandV1
+                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1'
+                - name: ReplayPassingsCommandV1
+                  sqlFilter: MessageName = 'ReplayPassingsCommandV1'
         - name: velotime-timing
           subscriptions:
             - name: statistics
