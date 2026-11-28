@@ -64,6 +64,17 @@ spec:
                   sqlFilter: MessageName = 'ReportCapabilitiesCommandV1'
                 - name: ReplayPassingsCommandV1
                   sqlFilter: MessageName = 'ReplayPassingsCommandV1'
+            - name: velotimer-v1
+              requiresSession: false
+              rules:
+                - name: PauseAgentCommand
+                  sqlFilter: MessageName = 'PauseAgentCommand' AND AgentId = 'velotimer-v1'
+                - name: ResumeAgentCommand
+                  sqlFilter: MessageName = 'ResumeAgentCommand' AND AgentId = 'velotimer-v1'
+                - name: ReportCapabilitiesCommandV1
+                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1' AND AgentId = 'velotimer-v1'
+                - name: ReplayPassingsCommandV1
+                  sqlFilter: MessageName = 'ReplayPassingsCommandV1' AND AgentId = 'velotimer-v1'
         - name: velotime-timing
           subscriptions:
             - name: statistics
