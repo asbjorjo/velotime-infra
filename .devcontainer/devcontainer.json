@@ -18,9 +18,12 @@
 		},
 		"ghcr.io/devcontainers-extra/features/yamllint:2": {},
 		"ghcr.io/audacioustux/devcontainers/cilium:1": {},
-		"ghcr.io/jsburckhardt/devcontainer-features/flux:1": {}
+		"ghcr.io/jsburckhardt/devcontainer-features/flux:1": {},
+		"ghcr.io/helpers4/devcontainer/shell-history:1": {},
+		"ghcr.io/helpers4/devcontainer/claude-dev:1": {
+			"installCli": true
+		}
 	},
-
 	// Configure tool-specific properties.
 	"customizations": {
 		"vscode": {
@@ -50,12 +53,6 @@
 			"target": "/home/vscode/.config/gh",
 			"type": "volume"
 		},
-		// Persist the shell history the image keeps in this directory.
-		{
-			"source": "${devcontainerId}-bash-history",
-			"target": "/home/vscode/.local/state/bash",
-			"type": "volume"
-		},
 		// Persist kubeconfig between rebuilds.
 		{
 			"source": "${devcontainerId}-kubeconfig",
@@ -70,7 +67,6 @@
 		"Fix kubeconfig permissions": "sudo chown -R vscode /home/vscode/.kube",
 		"Install upctl": "curl -Lo upcloud-cli_3.36.0_amd64.deb https://github.com/UpCloudLtd/upcloud-cli/releases/download/v3.36.0/upcloud-cli_3.36.0_amd64.deb && sudo dpkg -i upcloud-cli_3.36.0_amd64.deb && rm upcloud-cli_3.36.0_amd64.deb"
 	}
-
 	// Uncomment to connect as root instead. More info: https://aka.ms/dev-containers-non-root.
 	// "remoteUser": "root"
 }
