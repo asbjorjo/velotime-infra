@@ -422,6 +422,65 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
+    def test_displays_api_uses_existing_vault_database_and_cache_credentials(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        name = "module-displays-api"
+        self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == name
+        )
+        self.assertEqual(secret["metadata"]["namespace"], release["spec"]["targetNamespace"])
+        spec = secret["spec"]
+        self.assertEqual(spec["secretStoreRef"], {
+            "kind": "ClusterSecretStore", "name": "azure-keyvault",
+        })
+        self.assertEqual(spec["target"]["name"], name)
+        self.assertEqual(spec["target"]["creationPolicy"], "Owner")
+        remote_keys = {
+            entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]
+        }
+        self.assertEqual(remote_keys, {
+            "CACHE_HOST": "velotime-cache-host",
+            "CACHE_PORT": "velotime-cache-port",
+            "CACHE_USER": "velotime-cache-username",
+            "CACHE_PASSWORD": "velotime-cache-password",
+            "VELOTIMEDB_HOST": "velotime-database-host",
+            "VELOTIMEDB_PORT": "velotime-database-port",
+            "VELOTIMEDB_USER": "velotime-database-user",
+            "VELOTIMEDB_PASSWORD": "velotime-database-password",
+        })
+        vault = (ROOT / "terraform/keyvault/main.tf").read_text()
+        for key in remote_keys.values():
+            with self.subTest(vault_secret=key):
+                self.assertIn(f'name         = "{key}"', vault)
+        data = spec["target"]["template"]["data"]
+        self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
+        self.assertEqual(data["ConnectionStrings__cache"], (
+            "{{ .CACHE_HOST }}:{{ .CACHE_PORT }},user={{ .CACHE_USER }},"
+            "password={{ .CACHE_PASSWORD }},ssl=true"
+        ))
+        self.assertEqual(data["ConnectionStrings__velotimedb"], (
+            "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+            "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
+            "Database=velotimedb;SSL Mode=Require"
+        ))
+        self.assertNotIn("ConnectionStrings__MessageBus", data)
+        dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
+        self.assertIn({"name": "velotime-secrets"}, dependencies)
+        self.assertIn({"name": "velotime-db-grant"}, dependencies)
+
+    def test_realm_import_defines_displays_admin_role(self):
+        realm = yaml.safe_load(
+            (ROOT / "applications/keycloak-realm/keycloakrealmimport.yaml").read_text(),
+        )
+        roles = [role["name"] for role in realm["spec"]["realm"]["roles"]["realm"]]
+        self.assertIn("displays-admin", roles)
+
     def test_webui_has_cache_but_no_messagebus_and_no_notifications_topic(self):
         release = next(
             resource for resource in self.workloads["velotime"]
