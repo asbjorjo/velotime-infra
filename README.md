@@ -249,27 +249,20 @@ init container receive the database connection. Application reconciliation
 already waits for `velotime-secrets` and `velotime-db-grant`, and the init
 container migrates the Profiles schema before the API starts.
 
-The VeloTimer `v2` Notifications API and processor use External Secrets named
-`module-notifications-api` and `module-notifications-processor`, selected by the
-HelmRelease's `existingSecret` values. Both reuse the `velotime-database-*` and
-`velotime-cache-*` vault credentials for `velotimedb` and TLS cache connections.
-The processor and WebUI additionally read the runtime `velotime-messagebus`
-credential as `ConnectionStrings__MessageBus`; provision it in the environment's
-vault before reconciliation. No new vault secret names or Keycloak service client
-are needed. Keep this runtime credential separate from
-`velotime-messagebus-management`.
+The VeloTimer `v2` Notifications API uses the External Secret
+`module-notifications-api`, selected by the HelmRelease's `existingSecret` value.
+It needs only the `velotime-database-*` vault credentials for `velotimedb`; it has
+no cache, message bus or Data Protection key ring. There is no Notifications
+processor, and WebUI no longer reads the runtime `velotime-messagebus` credential.
 
-The chart creates the notification ConfigMaps using `global.oidcAuthority` and
+The chart creates the Notifications ConfigMaps using `global.oidcAuthority` and
 `global.oidcAudience`, already set by the development overlay. Its WebUI ConfigMap
 also supplies internal Notifications API service discovery; do not create
 duplicate ConfigMaps or expose a separate API HTTPRoute. The chart's Notifications
 migration hook uses the API's existing Secret, and application reconciliation
-waits for `velotime-secrets` and `velotime-db-grant`. The development topology
-already declares the non-session `webui-notifications` subscription with its
-`NotificationsRefreshRequestedV1` filter. Since development disables the chart's
-Valkey, the external cache must retain the Notifications Data Protection key ring
-across restarts. Validate live Keycloak session claims, broker permissions, and
-browser push delivery separately; manifest rendering does not verify them.
+waits for `velotime-secrets` and `velotime-db-grant`. Notifications use no Service
+Bus topic. The topology job does not delete topics it no longer declares, so delete
+the old `velotime-notifications` topic from the namespace once by hand.
 
 The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (subject `repo:<org>/<repo>:environment:development`/`:environment:production`). The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
 

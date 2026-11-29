@@ -372,77 +372,57 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
-    def test_notifications_use_existing_vault_database_and_cache_credentials(self):
+    def test_notifications_api_uses_only_existing_vault_database_credentials(self):
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
         )
-        remote_keys = {
-            "CACHE_HOST": "velotime-cache-host",
-            "CACHE_PORT": "velotime-cache-port",
-            "CACHE_USER": "velotime-cache-username",
-            "CACHE_PASSWORD": "velotime-cache-password",
+        name = "module-notifications-api"
+        self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
+        self.assertNotIn("module-notifications-processor", release["spec"]["values"])
+        secrets = [
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+        ]
+        self.assertNotIn(
+            "module-notifications-processor",
+            [secret["metadata"]["name"] for secret in secrets],
+        )
+        secret = next(secret for secret in secrets if secret["metadata"]["name"] == name)
+        self.assertEqual(secret["metadata"]["namespace"], release["spec"]["targetNamespace"])
+        spec = secret["spec"]
+        self.assertEqual(spec["secretStoreRef"], {
+            "kind": "ClusterSecretStore", "name": "azure-keyvault",
+        })
+        self.assertEqual(spec["target"]["name"], name)
+        self.assertEqual(spec["target"]["creationPolicy"], "Owner")
+        self.assertEqual({
+            entry["secretKey"]: entry["remoteRef"]["key"]
+            for entry in spec["data"]
+        }, {
             "VELOTIMEDB_HOST": "velotime-database-host",
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
-        }
-        template = {
-            "CACHE_PASSWORD": "{{ .CACHE_PASSWORD }}",
-            "CACHE_URI": (
-                "rediss://{{ .CACHE_USER }}:{{ .CACHE_PASSWORD }}"
-                "@{{ .CACHE_HOST }}:{{ .CACHE_PORT }}"
-            ),
-            "ConnectionStrings__cache": (
-                "{{ .CACHE_HOST }}:{{ .CACHE_PORT }},user={{ .CACHE_USER }},"
-                "password={{ .CACHE_PASSWORD }},ssl=true"
-            ),
+        })
+        self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
+        self.assertEqual(spec["target"]["template"]["data"], {
             "VELOTIMEDB_PASSWORD": "{{ .VELOTIMEDB_PASSWORD }}",
             "VELOTIMEDB_URI": (
                 "postgresql://{{ .VELOTIMEDB_USER }}:{{ .VELOTIMEDB_PASSWORD }}"
-                "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb"
+                "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb?sslmode=require"
             ),
             "ConnectionStrings__velotimedb": (
                 "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database=velotimedb"
+                "Database=velotimedb;SSL Mode=Require"
             ),
-        }
-        for name in ("module-notifications-api", "module-notifications-processor"):
-            with self.subTest(component=name):
-                self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
-                secret = next(
-                    resource for resource in self.workloads["velotime-secrets"]
-                    if resource["kind"] == "ExternalSecret"
-                    and resource["metadata"]["name"] == name
-                )
-                self.assertEqual(
-                    secret["metadata"]["namespace"], release["spec"]["targetNamespace"],
-                )
-                spec = secret["spec"]
-                self.assertEqual(spec["secretStoreRef"], {
-                    "kind": "ClusterSecretStore", "name": "azure-keyvault",
-                })
-                self.assertEqual(spec["target"]["name"], name)
-                self.assertEqual(spec["target"]["creationPolicy"], "Owner")
-                expected_keys = dict(remote_keys)
-                expected_template = dict(template)
-                if name == "module-notifications-processor":
-                    expected_keys["ConnectionStrings__MessageBus"] = "velotime-messagebus"
-                    expected_template["ConnectionStrings__MessageBus"] = (
-                        "{{ .ConnectionStrings__MessageBus }}"
-                    )
-                self.assertEqual({
-                    entry["secretKey"]: entry["remoteRef"]["key"]
-                    for entry in spec["data"]
-                }, expected_keys)
-                self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
-                self.assertEqual(spec["target"]["template"]["data"], expected_template)
+        })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
-    def test_webui_has_runtime_messagebus_for_notification_refresh(self):
+    def test_webui_has_cache_but_no_messagebus_and_no_notifications_topic(self):
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
@@ -454,14 +434,12 @@ class FluxLayoutTests(unittest.TestCase):
             and resource["metadata"]["name"] == secret_name
         )
         data = secret["spec"]["target"]["template"]["data"]
-        self.assertEqual(
-            data["ConnectionStrings__MessageBus"], "{{ .ConnectionStrings__MessageBus }}",
-        )
+        self.assertNotIn("ConnectionStrings__MessageBus", data)
         self.assertIn("ConnectionStrings__cache", data)
-        self.assertIn({
-            "secretKey": "ConnectionStrings__MessageBus",
-            "remoteRef": {"key": "velotime-messagebus"},
-        }, secret["spec"]["data"])
+        self.assertNotIn(
+            "ConnectionStrings__MessageBus",
+            [entry["secretKey"] for entry in secret["spec"]["data"]],
+        )
         values = release["spec"]["values"]
         self.assertEqual(
             values["global"]["oidcAudience"], "https://development.veloti.me",
@@ -469,18 +447,10 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(
             values["global"]["oidcAuthority"], "https://auth.development.veloti.me/",
         )
-        topic = next(
-            topic for topic in values["messageBusTopology"]["topics"]
-            if topic["name"] == "velotime-notifications"
+        self.assertNotIn(
+            "velotime-notifications",
+            [topic["name"] for topic in values["messageBusTopology"]["topics"]],
         )
-        self.assertEqual(topic["subscriptions"], [{
-            "name": "webui-notifications",
-            "requiresSession": False,
-            "rules": [{
-                "name": "NotificationsRefreshRequestedV1",
-                "sqlFilter": "MessageName = 'NotificationsRefreshRequestedV1'",
-            }],
-        }])
 
     def test_development_agent_topology_matches_chart_control_plane(self):
         release = next(
