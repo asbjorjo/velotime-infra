@@ -264,6 +264,18 @@ waits for `velotime-secrets` and `velotime-db-grant`. Notifications use no Servi
 Bus topic. The topology job does not delete topics it no longer declares, so delete
 the old `velotime-notifications` topic from the namespace once by hand.
 
+The VeloTimer `v2` Displays API (info screens) uses the External Secret
+`module-displays-api`, selected by the HelmRelease's `existingSecret` value. Like
+Profiles, it reads the existing `velotime-database-*` and `velotime-cache-*` vault
+credentials for `velotimedb` and the shared cache, so no new vault secrets, Keycloak
+service client, Service Bus topic or HTTPRoute are needed. The chart creates its
+ConfigMaps (Keycloak authority, audience and internal Facilities/Displays service
+discovery), and its `displays` migration hook creates the Displays schema in
+`velotimedb` with the database-wide privileges granted by `velotime-db-grant`.
+Administrators need the `displays-admin` (or `velotime-admin`) realm role. The realm
+import defines it for new realms only; in an existing `velotime` realm, create the
+`displays-admin` realm role once by hand in the Keycloak admin console.
+
 The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (subject `repo:<org>/<repo>:environment:development`/`:environment:production`). The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
 
 The derived Object Storage buckets must exist before their workflows run. Object Storage credentials should have read and write access to the respective state bucket and the `velotime-infra/terraform.tfstate` state key. Migrate existing state, including state in legacy buckets such as `velotime-tfstate-dev`, to the derived bucket before the apply workflow runs.

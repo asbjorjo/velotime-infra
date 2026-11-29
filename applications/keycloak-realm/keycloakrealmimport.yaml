@@ -43,6 +43,8 @@ spec:
           description: Timing and transponder ownership administrator
         - name: statistics-admin
           description: Statistics definitions administrator
+        - name: displays-admin
+          description: Info screen (Displays) administrator
         - name: velotime-users-migration
           description: Import users and their timing and statistics records
           composite: true
