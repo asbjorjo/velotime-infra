@@ -93,10 +93,3 @@ spec:
               rules:
                 - name: CourseConfigChangedV1
                   sqlFilter: MessageName = 'CourseConfigChangedV1'
-        - name: velotime-notifications
-          subscriptions:
-            - name: webui-notifications
-              requiresSession: false
-              rules:
-                - name: NotificationsRefreshRequestedV1
-                  sqlFilter: MessageName = 'NotificationsRefreshRequestedV1'
