@@ -32,3 +32,7 @@ spec:
         - name: ghcr
     velotime-users-migration:
       existingSecret: velotime-users-migration
+    # The v1 migration agent is opt-in per cluster (see the cluster overlay).
+    velotime-agent-legacy:
+      enabled: false
+      existingSecret: velotime-agent-legacy

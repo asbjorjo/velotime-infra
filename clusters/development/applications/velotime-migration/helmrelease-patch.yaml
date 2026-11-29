@@ -7,3 +7,7 @@ spec:
   values:
     global:
       oidcAuthority: https://auth.development.veloti.me/
+    # Migrate legacy statistics in development first (docs/legacy-statistics-migration-plan.md, Phase 3).
+    # No cutoverUtc yet: v1 stays the source of truth until v2 goes into production.
+    velotime-agent-legacy:
+      enabled: true
