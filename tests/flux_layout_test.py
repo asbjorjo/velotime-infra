@@ -448,6 +448,38 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(api=name):
                 self.assert_module_api_secret(release, name)
 
+    def test_export_api_uses_vault_database_and_strava_credentials(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(release["spec"]["values"]["module-export-api"]["existingSecret"], "module-export-api")
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == "module-export-api"
+        )
+        self.assertEqual(secret["metadata"]["namespace"], release["spec"]["targetNamespace"])
+        spec = secret["spec"]
+        remote_keys = {entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]}
+        self.assertEqual(remote_keys, {
+            "VELOTIMEDB_HOST": "velotime-database-host",
+            "VELOTIMEDB_PORT": "velotime-database-port",
+            "VELOTIMEDB_USER": "velotime-database-user",
+            "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "STRAVA_CLIENT_ID": "velotime-strava-client-id",
+            "STRAVA_CLIENT_SECRET": "velotime-strava-client-secret",
+            "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
+        })
+        vault = (ROOT / "terraform/keyvault/main.tf").read_text()
+        self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
+        data = spec["target"]["template"]["data"]
+        self.assertEqual(data["Export__Strava__ClientSecret"], "{{ .STRAVA_CLIENT_SECRET }}")
+        self.assertNotIn("ConnectionStrings__cache", data)
+        patch = yaml.safe_load((ROOT / "clusters/development/applications/velotime/helmrelease-patch.yaml").read_text())
+        self.assertEqual(patch["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
+                         "https://development.veloti.me/export/strava/callback")
+
     def assert_module_api_secret(self, release, name):
         self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
         secret = next(

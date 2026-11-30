@@ -205,3 +205,21 @@ resource "azurerm_key_vault_secret" "keycloak_database_admin_password" {
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
 }
+
+# Strava echoes this token when the export push subscription is created (VeloTimer README "Session export").
+# The Strava client ID and secret are issued by Strava and set by hand.
+resource "random_password" "strava_webhook_verify_token" {
+  length  = 32
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "strava_webhook_verify_token" {
+  name         = "velotime-strava-webhook-verify-token"
+  value        = random_password.strava_webhook_verify_token.result
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
