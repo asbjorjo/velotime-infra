@@ -20,6 +20,15 @@ spec:
     global:
       oidcAudience: https://development.veloti.me
       oidcAuthority: https://auth.development.veloti.me/
+    # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
+    # host: the BFF serves /api/statistics there.
+    module-statistics-api:
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
     webui:
       resources:
         requests:
