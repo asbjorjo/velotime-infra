@@ -272,9 +272,29 @@ service client, Service Bus topic or HTTPRoute are needed. The chart creates its
 ConfigMaps (Keycloak authority, audience and internal Facilities/Displays service
 discovery), and its `displays` migration hook creates the Displays schema in
 `velotimedb` with the database-wide privileges granted by `velotime-db-grant`.
-Administrators need the `displays-admin` (or `velotime-admin`) realm role. The realm
-import defines it for new realms only; in an existing `velotime` realm, create the
-`displays-admin` realm role once by hand in the Keycloak admin console.
+Administrators need a Displays grant on the VeloTimer Access page (or the
+`velotime-admin` realm role).
+
+The VeloTimer `v2` Access API (app-owned authorization, VeloTimer
+`docs/access-control-plan.md`) uses the External Secret `module-access-api`,
+selected by the HelmRelease's `existingSecret` value. Like Displays, it reads the
+existing `velotime-database-*` and `velotime-cache-*` vault credentials for
+`velotimedb` and the shared cache (which holds the permission snapshots other
+services read), so no new vault secrets, Keycloak service client, client secret,
+Service Bus topic or HTTPRoute are needed. The chart creates its ConfigMap (Keycloak
+authority and audience), adds `module-access-api` service discovery to every module
+API and WebUI ConfigMap, and its `access` migration hook creates the Access schema in
+`velotimedb` with the database-wide privileges granted by `velotime-db-grant`.
+
+Per-module human admin realm roles are gone: grant platform roles to people on the
+new Admin -> Access page instead (signed in with `velotime-admin`), and keep
+`velotime-admin` only as break-glass. The realm import no longer defines
+`facilities-admin`, `timing-admin`, `statistics-admin` or `displays-admin`, and the
+`velotime-users-migration` composite no longer includes realm roles, but imports
+apply to new realms only. After deploying, in the existing `velotime` realm, delete
+those four realm roles by hand in the Keycloak admin console (this also removes them
+from the `velotime-users-migration` composite and from any user), then re-grant the
+affected administrators on the Access page.
 
 The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (subject `repo:<org>/<repo>:environment:development`/`:environment:production`). The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
 
@@ -534,8 +554,8 @@ The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://auth.development.veloti.me/realms/velotime`. Implicit and password grants
 are disabled. Processor accounts receive no administrator roles. The migration
 account receives the `velotime-users-migration` composite realm role, combining
-`timing-admin`, `statistics-admin`, and the `realm-management` client's
-`query-users`/`manage-users` roles. These grants do not make ordinary users admins.
+the `realm-management` client's `query-users`/`manage-users` roles; VeloTimer maps
+the role itself to the Timing and Statistics permissions the import needs. These grants do not make ordinary users admins.
 Google and Facebook identity providers are reconciled separately as described
 below. SMTP is not provisioned here.
 

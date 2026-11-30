@@ -439,12 +439,16 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
-    def test_displays_api_uses_existing_vault_database_and_cache_credentials(self):
+    def test_displays_and_access_apis_use_existing_vault_database_and_cache_credentials(self):
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
         )
-        name = "module-displays-api"
+        for name in ("module-displays-api", "module-access-api"):
+            with self.subTest(api=name):
+                self.assert_module_api_secret(release, name)
+
+    def assert_module_api_secret(self, release, name):
         self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
         secret = next(
             resource for resource in self.workloads["velotime-secrets"]
@@ -491,12 +495,17 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
-    def test_realm_import_defines_displays_admin_role(self):
+    def test_realm_import_has_no_per_module_admin_roles(self):
+        # Human permissions are VeloTimer Access grants; velotime-admin stays as break-glass.
         realm = yaml.safe_load(
             (ROOT / "applications/keycloak-realm/keycloakrealmimport.yaml").read_text(),
         )
-        roles = [role["name"] for role in realm["spec"]["realm"]["roles"]["realm"]]
-        self.assertIn("displays-admin", roles)
+        roles = {role["name"]: role for role in realm["spec"]["realm"]["roles"]["realm"]}
+        self.assertIn("velotime-admin", roles)
+        for removed in ("facilities-admin", "timing-admin", "statistics-admin", "displays-admin"):
+            with self.subTest(role=removed):
+                self.assertNotIn(removed, roles)
+        self.assertNotIn("realm", roles["velotime-users-migration"]["composites"])
 
     def test_webui_has_cache_but_no_messagebus_and_no_notifications_topic(self):
         release = next(

@@ -37,21 +37,10 @@ spec:
           description: User role
         - name: velotime-admin
           description: Administrator for all VeloTime modules
-        - name: facilities-admin
-          description: Facilities administrator
-        - name: timing-admin
-          description: Timing and transponder ownership administrator
-        - name: statistics-admin
-          description: Statistics definitions administrator
-        - name: displays-admin
-          description: Info screen (Displays) administrator
         - name: velotime-users-migration
           description: Import users and their timing and statistics records
           composite: true
           composites:
-            realm:
-              - timing-admin
-              - statistics-admin
             client:
               realm-management:
                 - query-users
