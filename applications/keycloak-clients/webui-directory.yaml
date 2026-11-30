@@ -1,0 +1,20 @@
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: velotime.webui.directory
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: velotime
+  client:
+    displayName: VeloTime Web UI user directory
+    enabled: true
+    loginFlows:
+      - SERVICE_ACCOUNT
+    auth:
+      method: client-secret
+      secretRef:
+        name: keycloak-realm-client-secrets
+        key: webui-directory
+    serviceAccountRoles:
+      - velotime-user-directory

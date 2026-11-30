@@ -54,8 +54,9 @@ run "seed_keycloak_secrets" {
       "velotime-migration-users-secret",
       "velotime-statistics-secret",
       "velotime-timing-secret",
+      "velotime-webui-directory-secret",
     ])
-    error_message = "The vault must contain exactly the five credentials consumed by External Secrets."
+    error_message = "The vault must contain exactly the six credentials consumed by External Secrets."
   }
 
   assert {
