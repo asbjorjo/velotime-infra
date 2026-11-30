@@ -38,6 +38,8 @@ spec:
       existingSecret: module-notifications-api
     module-displays-api:
       existingSecret: module-displays-api
+    module-access-api:
+      existingSecret: module-access-api
     module-statistics-api:
       existingSecret: module-statistics-api
     module-statistics-processor:
