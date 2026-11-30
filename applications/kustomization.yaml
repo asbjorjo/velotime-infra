@@ -9,7 +9,6 @@ resources:
   - velotime-instrumentation/flux-kustomization.yaml
   - velotime-db-grant/flux-kustomization.yaml
   - velotime-bootstrap-secrets/flux-kustomization.yaml
-  - velotime-bootstrap/flux-kustomization.yaml
   - velotime-secrets/flux-kustomization.yaml
   - velotime/flux-kustomization.yaml
   - velotime-migration/flux-kustomization.yaml

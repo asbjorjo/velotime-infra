@@ -15,6 +15,6 @@ spec:
   dependsOn:
     - name: velotime-secrets
     - name: velotime-db-grant
-    - name: velotime-bootstrap
+    - name: velotime
     - name: keycloak-clients
   timeout: 10m
