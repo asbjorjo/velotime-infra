@@ -234,6 +234,23 @@ class FluxLayoutTests(unittest.TestCase):
     def test_facilities_uses_existing_vault_messagebus_connection_string(self):
         self.assert_uses_existing_vault_messagebus_connection_string("module-facilities-api")
 
+    def test_bootstrap_runs_as_velotime_hook_after_migrations(self):
+        self.assertNotIn("velotime-bootstrap", self.components)
+        release = next(resource for resource in self.workloads["velotime"]
+                       if resource["kind"] == "HelmRelease")
+        self.assertEqual(
+            {"enabled": True, "existingSecret": "velotime-bootstrap"},
+            release["spec"]["values"]["bootstrap"],
+        )
+        self.assertIn(
+            {"name": "velotime-bootstrap-secrets"},
+            self.components["velotime"][1]["spec"]["dependsOn"],
+        )
+        self.assertIn(
+            {"name": "velotime"},
+            self.components["velotime-migration"][1]["spec"]["dependsOn"],
+        )
+
     def test_velotime_webui_fixed_replicas(self):
         resources = self.workloads["velotime"]
         release = next(resource for resource in resources if resource["kind"] == "HelmRelease")

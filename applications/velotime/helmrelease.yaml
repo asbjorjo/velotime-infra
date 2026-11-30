@@ -46,6 +46,10 @@ spec:
       existingSecret: module-timing-api
     module-timing-processor:
       existingSecret: module-timing-processor
+    # Dev seed data; runs as a hook after the schema migrations.
+    bootstrap:
+      enabled: true
+      existingSecret: velotime-bootstrap
     messageBusTopology:
       existingSecret:
         name: velotime-messagebus-management
