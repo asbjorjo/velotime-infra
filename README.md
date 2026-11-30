@@ -547,6 +547,7 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | `velotime.users.migration` | Client credentials | `velotime-migration-users-secret` |
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
 | `velotime.timing.processor` | Client credentials | `velotime-timing-secret` |
+| `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
 
 The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://development.veloti.me/signout-callback-oidc` redirects, with
@@ -556,6 +557,9 @@ are disabled. Processor accounts receive no administrator roles. The migration
 account receives the `velotime-users-migration` composite realm role, combining
 the `realm-management` client's `query-users`/`manage-users` roles; VeloTimer maps
 the role itself to the Timing and Statistics permissions the import needs. These grants do not make ordinary users admins.
+The `velotime.webui.directory` account receives the `velotime-user-directory` composite realm role
+(`realm-management` `view-users`/`query-users`); the WebUI reads it as `USER_DIRECTORY_CLIENT_SECRET` to show owner
+names and grant access by email, after checking VeloTimer's own access policies.
 Google and Facebook identity providers are reconciled separately as described
 below. SMTP is not provisioned here.
 

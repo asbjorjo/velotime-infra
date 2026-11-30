@@ -46,6 +46,7 @@ resource "random_password" "keycloak_client" {
     "velotime-migration-users-secret",
     "velotime-statistics-secret",
     "velotime-timing-secret",
+    "velotime-webui-directory-secret",
   ])
 
   length  = 32
