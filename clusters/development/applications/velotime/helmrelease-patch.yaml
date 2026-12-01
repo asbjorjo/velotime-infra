@@ -23,6 +23,10 @@ spec:
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
+      # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
+      # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
+      openApi:
+        enabled: true
       httpRoute:
         parentRefs:
           - name: gateway
