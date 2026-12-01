@@ -1,0 +1,62 @@
+# Keeps the velotime-apps public client (third-party apps, Authorization Code with PKCE and consent) in shape.
+# Extra redirect URIs for registered apps go in VELOTIME_APPS_REDIRECT_URIS (comma-separated), per cluster.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-app-clients
+  namespace: keycloak
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reconcile
+              image: python:3.13.9-alpine3.22
+              command:
+                - python3
+                - -B
+                - /scripts/app_clients.py
+              env:
+                - name: VELOTIME_APPS_REDIRECT_URIS
+                  value: ""
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: operator-credentials
+                  mountPath: /credentials/operator
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: keycloak-admin-bootstrap
+            - name: operator-credentials
+              secret:
+                secretName: keycloak-admin

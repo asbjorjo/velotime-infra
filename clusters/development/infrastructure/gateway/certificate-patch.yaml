@@ -7,3 +7,4 @@ spec:
   dnsNames:
     - development.veloti.me
     - auth.development.veloti.me
+    - api.development.veloti.me
