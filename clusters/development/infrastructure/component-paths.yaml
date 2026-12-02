@@ -58,8 +58,33 @@ spec:
                 - name: keycloak-operator
                   resources:
                     requests:
-                      cpu: 100m
+                      cpu: 20m
       target:
         kind: Deployment
         name: keycloak-operator
         namespace: keycloak
+---
+# The chart requests 100m CPU for the operator manager; the two 1 vCPU development nodes need it smaller.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: opentelemetry-operator
+  namespace: flux-system
+spec:
+  patches:
+    - patch: |
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: opentelemetry-operator
+          namespace: opentelemetry-operator-system
+        spec:
+          values:
+            manager:
+              resources:
+                requests:
+                  cpu: 10m
+      target:
+        kind: HelmRelease
+        name: opentelemetry-operator
+        namespace: opentelemetry-operator-system
