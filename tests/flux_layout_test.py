@@ -564,6 +564,10 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(processor=processor):
                 self.assertEqual(values[processor]["replay"], {"enabled": False})
 
+    def test_development_runs_no_keda(self):
+        self.assertNotIn("keda", self.components)
+        self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
+
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
             owners = [
@@ -1160,6 +1164,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     test_bootstrap_runs_as_velotime_hook_after_migrations = None
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
+    test_development_runs_no_keda = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
 
