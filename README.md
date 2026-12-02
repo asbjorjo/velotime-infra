@@ -67,6 +67,37 @@ For each environment that deploys external-dns, populate these secrets in the va
 
 The external-dns service principal needs `Reader` on the resource group and `Contributor` or `DNS Zone Contributor` on the DNS zone. Within the infrastructure layer, `external-dns-secrets` waits for both `external-dns-namespace` and the shared store (`external-secrets-crs`), then its ExternalSecret renders these values into the `external-dns/external-dns-azure-config` Secret's `azure.json` key. The external-dns Kustomization waits for `external-dns-secrets` before reconciling its HelmRelease; OpenTofu no longer creates the namespace or configuration Secret. The shared store does not depend on external-dns.
 
+### State storage bootstrap
+
+[`scripts/bootstrap-state-storage.sh`](scripts/bootstrap-state-storage.sh) sets up the OpenTofu state storage that `BACKEND_ENDPOINT`, `BACKEND_REGION`, `UPCLOUD_S3_ACCESS_KEY_ID`, and `UPCLOUD_S3_SECRET_ACCESS_KEY` point at. It uses `upctl` for the Object Storage service, buckets, users, and access keys, and the UpCloud API for inline user policies, which `upctl` does not cover. It creates or reuses:
+
+- one Managed Object Storage service, `velotime-infra-state` (region `europe-1`, public endpoint), shared by all environments;
+- per environment: a bucket named after the environment (the workflows use `bucket=<environment>`), a user `velotime-infra-<environment>`, an inline policy `velotime-infra-<environment>-state` that allows list/read/write/delete on that bucket only, and an access key;
+- in the GitHub environment of the same name: variables `BACKEND_ENDPOINT` and `BACKEND_REGION`, and secrets `UPCLOUD_S3_ACCESS_KEY_ID` and `UPCLOUD_S3_SECRET_ACCESS_KEY`.
+
+It needs `UPCLOUD_TOKEN` (an API token allowed to manage Object Storage), `upctl`, `curl`, `jq`, `gh` (signed in with admin access to this repository), and the `aws` CLI. It never creates or edits GitHub environments, so their protection rules stay as they are; create missing environments first. Reruns are safe: existing buckets and users are kept, the inline policy is rewritten, and a user that already has an access key is left alone unless `--rotate-key` is given. `--rotate-key` stores the new key in GitHub before deleting the older keys.
+
+Before it writes GitHub settings, the script checks with the new key that the bucket already holds `velotime-infra/terraform.tfstate` and `velotime-infra/flux-bootstrap.tfstate`. Pointing an environment that has been applied at an empty bucket would make the next plan try to recreate everything. If the check fails, it deletes the new key and changes nothing in GitHub. Pass `--allow-empty-state` only for an environment that has never been applied.
+
+Moving an environment that already has state (development today) is an operational change: hold the `main` deploy workflow while doing it.
+
+1. `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --skip-github development` creates the service, bucket, user, and policy, and prints a new key once.
+2. Copy the state objects from the old bucket to the new one, using the old key for the download and the printed key for the upload:
+
+   ```sh
+   AWS_ACCESS_KEY_ID=<old key> AWS_SECRET_ACCESS_KEY=<old secret> \
+     aws s3 cp s3://development/velotime-infra/ ./state-backup/ --recursive \
+     --endpoint-url https://spfj4.upcloudobjects.com --region europe-1
+   AWS_ACCESS_KEY_ID=<new key> AWS_SECRET_ACCESS_KEY=<new secret> \
+     aws s3 cp ./state-backup/ s3://development/velotime-infra/ --recursive \
+     --endpoint-url <new endpoint> --region europe-1
+   ```
+
+3. `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --rotate-key development` finds the state, writes the GitHub settings with a fresh key, and deletes the printed key.
+4. Run the development plan and check that it shows no changes before removing the old bucket. Keep `./state-backup/` out of git and delete it afterwards.
+
+For an environment that has never been applied (production today), run `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --allow-empty-state production`.
+
 ### Development Keycloak telemetry
 
 The [development Keycloak overlay](clusters/development/services/keycloak/)
