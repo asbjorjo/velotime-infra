@@ -14,19 +14,19 @@ spec:
     module-timing-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
       replicaCount: 2
     module-facilities-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
       replicaCount: 2
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
       replicaCount: 2
       # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
       # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
@@ -43,40 +43,40 @@ spec:
     module-timing-processor:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
       messaging:
         consumer:
           maxConcurrentSessions: 16
     module-statistics-processor:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
       messaging:
         consumer:
           maxConcurrentSessions: 16
     # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
-    # surge pod during rollouts, so development requests 10m everywhere (measured use is 5-80m at rest).
+    # surge pod during rollouts, so development requests 5m everywhere (measured use is 5-80m at rest).
     module-profiles-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
     module-notifications-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
     module-displays-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
     module-access-api:
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
     webui:
       replicaCount: 2
       resources:
         requests:
-          cpu: 10m
+          cpu: 5m
           memory: 256Mi
       httpRoute:
         hostnames:

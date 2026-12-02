@@ -251,36 +251,17 @@ class FluxLayoutTests(unittest.TestCase):
             self.components["velotime-migration"][1]["spec"]["dependsOn"],
         )
 
-    def test_velotime_webui_fixed_replicas(self):
+    def test_velotime_fixed_replicas(self):
         resources = self.workloads["velotime"]
         release = next(resource for resource in resources if resource["kind"] == "HelmRelease")
-        self.assertEqual(
-            release["spec"]["values"]["webui"]["resources"]["requests"]["memory"], "256Mi",
-        )
+        values = release["spec"]["values"]
+        self.assertEqual(values["webui"]["resources"]["requests"]["memory"], "256Mi")
         self.assertFalse(any(
             resource["kind"] == "HorizontalPodAutoscaler" for resource in resources
         ))
-        patches = release["spec"]["postRenderers"][0]["kustomize"]["patches"]
-        deployments = [
-            {
-                "apiVersion": "apps/v1", "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {"replicas": 1},
-            }
-            for name in ("velotime-webui", "velotime-module-timing-api")
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "deployments.yaml").write_text(yaml.safe_dump_all(deployments))
-            (path / "kustomization.yaml").write_text(yaml.safe_dump({
-                "apiVersion": "kustomize.config.k8s.io/v1beta1",
-                "kind": "Kustomization",
-                "resources": ["deployments.yaml"],
-                "patches": patches,
-            }))
-            rendered = {resource["metadata"]["name"]: resource for resource in build(path)}
-        self.assertEqual(rendered["velotime-webui"]["spec"]["replicas"], 2)
-        self.assertEqual(rendered["velotime-module-timing-api"]["spec"]["replicas"], 1)
+        self.assertNotIn("postRenderers", release["spec"])
+        for name in ("webui", "module-timing-api", "module-facilities-api", "module-statistics-api"):
+            self.assertEqual(values[name]["replicaCount"], 2, name)
 
     def test_statistics_api_uses_existing_vault_messagebus_connection_string(self):
         self.assert_uses_existing_vault_messagebus_connection_string("module-statistics-api")
