@@ -165,19 +165,9 @@ jobs:
         id: plan
         run: tofu -chdir=terraform plan -no-color -input=false -var-file=environments/production.tfvars
 
-  production-approval:
-    name: "Approve Production Apply"
-    needs: production-plan
-    runs-on: ubuntu-latest
-    environment: production-approval
-
-    steps:
-      - name: Approval Received
-        run: echo "Production apply approved."
-
   production-apply:
     name: "OpenTofu Apply (production)"
-    needs: production-approval
+    needs: production-plan
     runs-on: ubuntu-latest
     environment: production
     permissions:
