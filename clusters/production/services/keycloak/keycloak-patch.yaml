@@ -1,0 +1,16 @@
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  # Two instances so sign-in survives a node drain or a Keycloak rollout (VeloTimer production cluster plan,
+  # Decisions). The operator spreads them and runs the embedded Infinispan cache across both.
+  instances: 2
+  hostname:
+    hostname: https://auth.veloti.me
+  tracing:
+    enabled: true
+    endpoint: http://telemetry-collector.velotime-instrumentation.svc.cluster.local:4317
+    samplerType: traceidratio
+    samplerRatio: 0.1

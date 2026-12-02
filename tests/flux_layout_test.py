@@ -45,9 +45,13 @@ def log_record_is_excluded(expressions, resource_attributes):
 
 
 class FluxLayoutTests(unittest.TestCase):
+    CLUSTER = "clusters/development"
+    WEBUI_HOST = "development.veloti.me"
+    AUTH_HOST = "auth.development.veloti.me"
+
     @classmethod
     def setUpClass(cls):
-        cls.root = build(ROOT / "clusters/development")
+        cls.root = build(ROOT / cls.CLUSTER)
         cls.gates = {
             resource["metadata"]["name"]: resource
             for resource in cls.root if resource["apiVersion"] == FLUX_API
@@ -170,7 +174,7 @@ class FluxLayoutTests(unittest.TestCase):
                     self.assertTrue((path / "kustomization.yaml").is_file())
                     self.assertTrue(
                         path.is_relative_to(ROOT / layer)
-                        or path.is_relative_to(ROOT / "clusters/development" / layer),
+                        or path.is_relative_to(ROOT / self.CLUSTER / layer),
                     )
 
     def test_component_dependencies_are_acyclic(self):
@@ -507,15 +511,12 @@ class FluxLayoutTests(unittest.TestCase):
             [entry["secretKey"] for entry in secret["spec"]["data"]],
         )
         values = release["spec"]["values"]
-        self.assertEqual(
-            values["global"]["oidcAudience"], "https://development.veloti.me",
-        )
-        self.assertEqual(
-            values["global"]["oidcAuthority"], "https://auth.development.veloti.me/",
-        )
+        self.assertEqual(values["global"]["oidcAudience"], f"https://{self.WEBUI_HOST}")
+        self.assertEqual(values["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+        # A cluster without a topology override uses the chart's own topology.
         self.assertNotIn(
             "velotime-notifications",
-            [topic["name"] for topic in values["messageBusTopology"]["topics"]],
+            [topic["name"] for topic in values.get("messageBusTopology", {}).get("topics", [])],
         )
 
     def test_development_agent_topology_matches_chart_control_plane(self):
@@ -607,6 +608,8 @@ class FluxLayoutTests(unittest.TestCase):
 
         database_templates = []
         for component in ("velotime-bootstrap-secrets", "velotime-secrets"):
+            if component not in self.workloads:
+                continue
             database_templates.extend(
                 resource["spec"]["target"]["template"]["data"]
                 for resource in self.workloads[component]
@@ -761,7 +764,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertNotIn(name, self.components)
         spec = self.gates[name]["spec"]
         self.assertEqual(spec["dependsOn"], [{"name": "services"}])
-        self.assertEqual(spec["path"], "./clusters/development/database-opentelemetry-collector")
+        self.assertEqual(spec["path"], f"./{self.CLUSTER}/database-opentelemetry-collector")
         self.assertEqual(spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"})
         self.assertEqual(spec["healthChecks"], [{
             "apiVersion": "apps/v1",
@@ -791,7 +794,7 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assertTrue(spec["suspend"])
                 self.assertEqual(spec["dependsOn"], [{"name": "services"}])
                 self.assertEqual(
-                    spec["path"], f"./clusters/development/{name}",
+                    spec["path"], f"./{self.CLUSTER}/{name}",
                 )
                 self.assertEqual(
                     spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"},
@@ -1154,6 +1157,170 @@ class FluxLayoutTests(unittest.TestCase):
             for path in (ROOT / layer).rglob("kustomization.yaml"):
                 with self.subTest(path=path.parent):
                     build(path.parent)
+
+
+class ProductionFluxLayoutTests(FluxLayoutTests):
+    """Runs the shared layout checks against clusters/production, plus its own values.
+
+    The development-only checks below are switched off; their production counterparts follow.
+    """
+
+    CLUSTER = "clusters/production"
+    WEBUI_HOST = "production.veloti.me"
+    AUTH_HOST = "auth.veloti.me"
+    HTTP_SERVICES = (
+        "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
+        "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
+    )
+
+    test_bootstrap_runs_as_velotime_hook_after_migrations = None
+    test_development_agent_topology_matches_chart_control_plane = None
+    test_development_topology_has_the_replay_lane = None
+    test_keda_scales_the_development_replay_lanes = None
+    test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
+    test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
+
+    def release(self, component):
+        return next(
+            resource for resource in self.workloads[component]
+            if resource["kind"] == "HelmRelease"
+        )
+
+    def test_production_files_name_no_development_hosts_or_vault(self):
+        for path in (ROOT / self.CLUSTER).rglob("*.yaml"):
+            with self.subTest(path=path):
+                text = path.read_text()
+                self.assertNotIn("development.veloti.me", text)
+                self.assertNotIn("velotime-development", text)
+                self.assertNotIn("clusters/development", text)
+
+    def test_production_flux_instance_syncs_production_from_main(self):
+        instance = yaml.safe_load(
+            (ROOT / self.CLUSTER / "flux-system/flux-instance.yaml").read_text(),
+        )
+        self.assertEqual(instance["spec"]["sync"]["path"], self.CLUSTER)
+        self.assertEqual(instance["spec"]["sync"]["ref"], "refs/heads/main")
+
+    def test_production_is_pinned_to_one_release(self):
+        source = next(
+            resource for resource in self.workloads["velotime-namespace"]
+            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
+        )
+        self.assertNotIn("branch", source["spec"]["ref"])
+        self.assertNotIn("semver", source["spec"]["ref"])
+        tag = source["spec"]["ref"]["tag"]
+        self.assertRegex(tag, r"^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")
+        self.assertEqual(source["spec"]["interval"], "1h")
+        # The chart at a tag names the previous images, so every release sets the image tag itself.
+        for component in ("velotime", "velotime-migration"):
+            with self.subTest(component=component):
+                self.assertEqual(
+                    self.release(component)["spec"]["values"]["global"]["image"]["tag"], tag[1:],
+                )
+
+    def test_production_hosts_and_certificate(self):
+        certificate = next(
+            resource for resource in self.workloads["gateway"] if resource["kind"] == "Certificate"
+        )
+        self.assertEqual(
+            set(certificate["spec"]["dnsNames"]),
+            {"production.veloti.me", "auth.veloti.me", "api.veloti.me"},
+        )
+        values = self.release("velotime")["spec"]["values"]
+        self.assertEqual(values["webui"]["httpRoute"]["hostnames"], [self.WEBUI_HOST])
+        self.assertEqual(
+            values["module-statistics-api"]["httpRoute"]["hostnames"], ["api.veloti.me"],
+        )
+        self.assertFalse(values["module-statistics-api"]["openApi"]["enabled"])
+        route = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "HTTPRoute"
+        )
+        self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST])
+        external_dns = self.release("external-dns")
+        self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
+        store = next(
+            resource for resource in self.workloads["external-secrets-crs"]
+            if resource["kind"] == "ClusterSecretStore"
+        )
+        self.assertEqual(
+            store["spec"]["provider"]["azurekv"]["vaultUrl"],
+            "https://velotime-production.vault.azure.net",
+        )
+
+    def test_production_realm_redirects_and_audience(self):
+        realm = next(
+            resource for resource in self.workloads["keycloak-realm"]
+            if resource["kind"] == "KeycloakRealmImport"
+        )["spec"]["realm"]
+        webui = next(client for client in realm["clients"] if client["clientId"] == "velotime.webui")
+        origin = f"https://{self.WEBUI_HOST}"
+        self.assertEqual(webui["rootUrl"], origin)
+        self.assertEqual(
+            webui["redirectUris"], [f"{origin}/signin-oidc", f"{origin}/signout-callback-oidc"],
+        )
+        self.assertEqual(webui["webOrigins"], [origin])
+        mapper = realm["clientScopes"][0]["protocolMappers"][0]
+        self.assertEqual(mapper["config"]["included.custom.audience"], origin)
+
+    def test_production_keycloak_runs_two_instances_with_sampled_tracing(self):
+        keycloak = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "Keycloak"
+        )
+        self.assertEqual(keycloak["spec"]["instances"], 2)
+        self.assertEqual(keycloak["spec"]["hostname"]["hostname"], f"https://{self.AUTH_HOST}")
+        self.assertEqual(keycloak["spec"]["tracing"]["samplerRatio"], 0.1)
+        self.assertIn(
+            {"name": "metrics-enabled", "value": "true"}, keycloak["spec"]["additionalOptions"],
+        )
+
+    def test_production_http_services_run_two_replicas_at_chart_resources(self):
+        values = self.release("velotime")["spec"]["values"]
+        for name in self.HTTP_SERVICES:
+            with self.subTest(service=name):
+                self.assertEqual(values[name]["replicaCount"], 2)
+                self.assertNotIn("cpu", values[name].get("resources", {}).get("requests", {}))
+        for processor in ("module-timing-processor", "module-statistics-processor"):
+            with self.subTest(processor=processor):
+                self.assertNotIn("replicaCount", values[processor])
+                self.assertNotIn("messaging", values[processor])
+                self.assertEqual(values[processor]["replay"], {"autoscaling": {"enabled": True}})
+
+    def test_production_release_has_no_seed_data_or_topology_override(self):
+        release = self.release("velotime")
+        values = release["spec"]["values"]
+        self.assertEqual(release["spec"]["timeout"], "30m")
+        self.assertEqual(release["spec"]["upgrade"]["remediation"]["retries"], 3)
+        self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertNotIn("velotime-bootstrap-secrets", self.components)
+        self.assertNotIn(
+            {"name": "velotime-bootstrap-secrets"}, self.components["velotime"][1]["spec"]["dependsOn"],
+        )
+        # The chart's topology from the pinned tag; agents provision their own control subscriptions.
+        self.assertNotIn("topics", values.get("messageBusTopology", {}))
+        self.assertEqual(values["valkey"]["replicaCount"], 0)
+        migration = self.release("velotime-migration")["spec"]["values"]
+        self.assertFalse(migration["velotime-agent-legacy"]["enabled"])
+        self.assertEqual(migration["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+
+    def test_production_keda_runs_untrimmed(self):
+        self.assertEqual(self.components["keda"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["keda"][1]["spec"])
+        self.assertEqual(self.release("keda")["spec"]["values"]["watchNamespace"], "velotime")
+
+    def test_production_telemetry_is_labelled_production(self):
+        collector = next(
+            resource for resource in self.workloads["opentelemetry-collector"]
+            if resource["kind"] == "OpenTelemetryCollector"
+        )
+        config = collector["spec"]["config"]
+        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
+            "key": "deployment.environment", "value": "production", "action": "upsert",
+        }])
+        for name, pipeline in config["service"]["pipelines"].items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(pipeline["processors"], ["resource/environment"])
+                self.assertEqual(pipeline["exporters"], ["otlp"])
+                self.assertIn("otlp", pipeline["receivers"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,45 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: telemetry
+  namespace: velotime-instrumentation
+spec:
+  config:
+    receivers:
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: keycloak
+              scrape_interval: 30s
+              metrics_path: /metrics
+              dns_sd_configs:
+                - names:
+                    - keycloak-discovery.keycloak.svc.cluster.local
+                  type: A
+                  port: 9000
+    # Production sends to the same destination as development; deployment.environment keeps them apart
+    # (VeloTimer production cluster plan, Decisions). The node, cluster and database collectors export through
+    # this collector, so this one processor labels everything.
+    processors:
+      resource/environment:
+        attributes:
+          - key: deployment.environment
+            value: production
+            action: upsert
+    exporters:
+      otlp:
+        endpoint: monitor.ajjg.no:4317
+    service:
+      pipelines:
+        logs:
+          processors:
+            - resource/environment
+        metrics:
+          receivers:
+            - otlp
+            - prometheus
+          processors:
+            - resource/environment
+        traces:
+          processors:
+            - resource/environment

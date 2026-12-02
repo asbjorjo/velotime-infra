@@ -433,7 +433,8 @@ root, then provide its component overlays and patch the corresponding Flux paths
 Do not copy development domains, vault/DNS settings, source revision, replica
 settings, or captured Cilium values into that cluster. Several shared bases
 deliberately omit required environment fields and are not directly deployable
-until configured by an overlay. Production remains unchanged and is not opted in.
+until configured by an overlay. Production is opted in through `clusters/production`
+(see [Production overlay](#production-overlay)).
 Keep bootstrap manifests at `clusters/<environment>/flux-system/flux-instance.yaml`.
 
 Validate the root, each layer, and every effective local component path:
@@ -460,6 +461,37 @@ The tests build all local bases/effective components, reject duplicate ownership
 and cross-layer component dependencies, and evaluate gate CEL expressions against
 missing, stale, progressing, failed, and Ready child statuses. They do not prove
 live controller readiness, external connectivity, or a safe inventory handoff.
+
+#### Production overlay
+
+`clusters/production` mirrors `clusters/development` file by file (VeloTimer
+`docs/production-cluster-plan.md`, Production overlay). The layout tests run every shared check against both
+clusters, plus production-only checks. The differences:
+
+- **Hosts.** WebUI at `production.veloti.me` until v1 is replaced, Keycloak at `auth.veloti.me`, and the
+  Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
+  audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
+  `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
+- **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
+  creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
+  Terraform does not write, such as the Service Bus connection strings.
+- **Release.** The `velotime` GitRepository is pinned with `ref.tag`. Promote a release with a PR that moves the
+  tag in `applications/velotime-namespace/gitrepository-patch.yaml` and `global.image.tag` in both
+  `applications/velotime` and `applications/velotime-migration` (the publish workflow commits the chart image tag
+  after the version tag, so the chart at a tag still names the previous images). List the migrations and topology
+  changes between the two tags in the PR and say whether it is a maintenance release.
+- **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
+  run 1, and the replay lanes scale 0 to 2 with KEDA. No seed data: `bootstrap.enabled: false` and no
+  `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
+  pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
+  migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
+- **Keycloak.** Two instances, tracing sampled at 10%.
+- **Telemetry.** Same destination as development; the gateway collector upserts
+  `deployment.environment=production` on every signal, and the node, cluster and database collectors export
+  through it.
+- **Platform.** No CPU trims for KEDA, Keycloak operator or OpenTelemetry operator. The Cilium values are copied
+  from development: compare them with the production cluster's preinstalled release
+  (`helm -n kube-system get values cilium`) before the first reconcile.
 
 #### Existing development cluster: staged ownership handoff
 
