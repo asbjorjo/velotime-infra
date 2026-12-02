@@ -4,25 +4,21 @@ metadata:
   name: velotime
   namespace: flux-system
 spec:
-  postRenderers:
-    - kustomize:
-        patches:
-          - target:
-              group: apps
-              version: v1
-              kind: Deployment
-              name: velotime-webui
-            patch: |-
-              - op: replace
-                path: /spec/replicas
-                value: 2
   values:
     global:
       oidcAudience: https://development.veloti.me
       oidcAuthority: https://auth.development.veloti.me/
+    # Two replicas of the services that pages, info screens and apps call most, so rollouts and node drains always
+    # leave one ready (docs/production-cluster-plan.md Part 2; the chart adds a PodDisruptionBudget above 1 replica).
+    # The other APIs stay at 1 to fit the two 1 vCPU / 4 GB development nodes.
+    module-timing-api:
+      replicaCount: 2
+    module-facilities-api:
+      replicaCount: 2
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
+      replicaCount: 2
       # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
       # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
       openApi:
@@ -44,6 +40,7 @@ spec:
         consumer:
           maxConcurrentSessions: 16
     webui:
+      replicaCount: 2
       resources:
         requests:
           memory: 256Mi
