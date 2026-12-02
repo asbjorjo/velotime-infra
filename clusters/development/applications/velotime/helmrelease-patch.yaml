@@ -47,6 +47,12 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
+      # Replay lane (VeloTimer production cluster plan, Part 3): idle except during passing replays.
+      replay:
+        resources:
+          requests:
+            cpu: 5m
+            memory: 160Mi
     module-statistics-processor:
       resources:
         requests:
@@ -54,6 +60,12 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
+      # Replay lane (VeloTimer production cluster plan, Part 3): idle except during passing replays.
+      replay:
+        resources:
+          requests:
+            cpu: 5m
+            memory: 160Mi
     # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
     # surge pod during rollouts, so development requests 5m everywhere (measured use is 5-80m at rest).
     module-profiles-api:
@@ -87,11 +99,17 @@ spec:
       topics:
         - name: velotime-agent
           subscriptions:
+            # Live passings only; replayed passings (ReplayRequestId set) take the session-free replay lane.
             - name: timing
               requiresSession: true
               rules:
                 - name: PassingObservedV1
-                  sqlFilter: MessageName = 'PassingObservedV1'
+                  sqlFilter: MessageName = 'PassingObservedV1' AND ReplayRequestId IS NULL
+            - name: timing-replay
+              requiresSession: false
+              rules:
+                - name: PassingObservedV1
+                  sqlFilter: MessageName = 'PassingObservedV1' AND ReplayRequestId IS NOT NULL
             - name: infrastructure
               requiresSession: false
               rules:
@@ -135,11 +153,16 @@ spec:
               requiresSession: true
               rules:
                 - name: PassingRecordedV1
-                  sqlFilter: MessageName = 'PassingRecordedV1'
+                  sqlFilter: MessageName = 'PassingRecordedV1' AND Replay IS NULL
                 - name: TransponderOwnershipChanged
                   sqlFilter: MessageName = 'TransponderOwnershipChanged'
                 - name: InstallationFacilityChangedV1
                   sqlFilter: MessageName = 'InstallationFacilityChangedV1'
+            - name: statistics-replay
+              requiresSession: false
+              rules:
+                - name: PassingRecordedV1
+                  sqlFilter: MessageName = 'PassingRecordedV1' AND Replay IS NOT NULL
         - name: velotime-facilities
           subscriptions:
             - name: statistics

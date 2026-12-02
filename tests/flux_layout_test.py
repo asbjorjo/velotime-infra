@@ -528,7 +528,7 @@ class FluxLayoutTests(unittest.TestCase):
             for topic in release["spec"]["values"]["messageBusTopology"]["topics"]
         }
         agent = {sub["name"]: sub for sub in topics["velotime-agent"]["subscriptions"]}
-        self.assertEqual(set(agent), {"timing", "infrastructure"})
+        self.assertEqual(set(agent), {"timing", "timing-replay", "infrastructure"})
         self.assertEqual(
             [rule["name"] for rule in agent["infrastructure"]["rules"]],
             [
@@ -538,6 +538,32 @@ class FluxLayoutTests(unittest.TestCase):
         )
         # Agents provision their own per-agent subscriptions on the control topic.
         self.assertEqual(topics["velotime-agent-control"]["subscriptions"], [])
+
+    def test_development_topology_has_the_replay_lane(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        topics = {
+            topic["name"]: {sub["name"]: sub for sub in topic["subscriptions"]}
+            for topic in release["spec"]["values"]["messageBusTopology"]["topics"]
+        }
+        lanes = {
+            ("velotime-agent", "timing", "timing-replay"): ("PassingObservedV1", "ReplayRequestId"),
+            ("velotime-timing", "statistics", "statistics-replay"): ("PassingRecordedV1", "Replay"),
+        }
+        for (topic, live_name, replay_name), (rule, header) in lanes.items():
+            with self.subTest(topic=topic):
+                live = topics[topic][live_name]
+                replay = topics[topic][replay_name]
+                self.assertTrue(live["requiresSession"])
+                self.assertFalse(replay["requiresSession"])
+                live_filter = next(r["sqlFilter"] for r in live["rules"] if r["name"] == rule)
+                self.assertEqual(f"MessageName = '{rule}' AND {header} IS NULL", live_filter)
+                self.assertEqual(
+                    [{"name": rule, "sqlFilter": f"MessageName = '{rule}' AND {header} IS NOT NULL"}],
+                    replay["rules"],
+                )
 
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
