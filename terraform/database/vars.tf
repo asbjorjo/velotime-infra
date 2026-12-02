@@ -57,3 +57,15 @@ variable "termination_protection" {
   type        = bool
   default     = false
 }
+
+variable "maintenance_window_dow" {
+  description = "Maintenance window day of week, a lower case weekday name (monday, tuesday, ...). Null keeps UpCloud's default."
+  type        = string
+  default     = null
+}
+
+variable "maintenance_window_time" {
+  description = "Maintenance window start in UTC, hh:mm:ss. Null keeps UpCloud's default."
+  type        = string
+  default     = null
+}

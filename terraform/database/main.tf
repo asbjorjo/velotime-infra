@@ -9,6 +9,9 @@ resource "upcloud_managed_database_postgresql" "instance" {
   title                  = "Instance database"
   termination_protection = var.termination_protection
 
+  maintenance_window_dow  = var.maintenance_window_dow
+  maintenance_window_time = var.maintenance_window_time
+
   labels = {
     managedBy = "terraform"
     project   = var.basename
