@@ -52,6 +52,10 @@ spec:
           - development.veloti.me
     valkey:
       replicaCount: 0
+    # The Strava app's Authorization Callback Domain is development.veloti.me.
+    module-export-api:
+      strava:
+        redirectUri: https://development.veloti.me/export/strava/callback
     messageBusTopology:
       topics:
         - name: velotime-agent
