@@ -14,9 +14,9 @@ covered by this configuration and must be maintained separately.
 Workflows use GitHub [deployment environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment):
 
 - Pull requests to `main` or `production` run `tofu -chdir=terraform fmt -check` and `tofu -chdir=flux-bootstrap fmt -check` only.
-- Pushes to `main` run the core `terraform/` deployment (development plan and apply, then production plan, then production apply after manual approval). After each environment's core apply succeeds, that environment's `flux-bootstrap/` deployment runs plan and apply automatically.
+- Pushes to `main` run the core `terraform/` deployment (development plan and apply, then production plan and apply, each waiting for approval on the `production` environment). After each environment's core apply succeeds, that environment's `flux-bootstrap/` deployment runs plan and apply automatically.
 
-The core `terraform/` deployment uses the `production-approval` gate. Configure required reviewers on `production-approval` so production apply pauses after a successful production plan. The `flux-bootstrap/` deployment does not require a separate production approval; it runs after the already-approved production core apply succeeds. Keep Terraform variables and secrets on the `development` and `production` environments; if production plan should run automatically, do not put required reviewers on the `production` environment itself.
+Production is gated by required reviewers on the `production` GitHub Environment. Each production job that uses it (plan, apply, and the Flux bootstrap) waits for approval, so read the production plan output before approving the apply job. Keep Terraform variables and secrets on the `development` and `production` environments.
 
 Each deployment job's GitHub Environment is used as the state bucket name and selects a committed variable file:
 
@@ -333,7 +333,7 @@ The derived Object Storage buckets must exist before their workflows run. Object
 
 Pull requests from forks run the same format check as other pull requests and do not receive state-backed plans.
 
-Configure the `production-approval` GitHub Environment with required reviewers only. It does not need Terraform variables or secrets.
+Configure required reviewers on the `production` GitHub Environment; it is the only production gate.
 
 ## Flux CD Bootstrap
 
