@@ -15,3 +15,4 @@ termination_protection    = true
 # 00:00 Europe/Oslo on Tuesday in winter (CET, UTC+1); 01:00 in summer (CEST). UpCloud takes the window in UTC.
 database_maintenance_window_dow  = "monday"
 database_maintenance_window_time = "23:00:00"
+servicebus_location              = "norwayeast"

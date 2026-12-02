@@ -205,3 +205,21 @@ resource "azurerm_key_vault_secret" "keycloak_database_admin_password" {
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
 }
+
+resource "azurerm_key_vault_secret" "messagebus" {
+  count = var.write_messagebus_secrets ? 1 : 0
+
+  name         = "velotime-messagebus"
+  value        = var.messagebus_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "messagebus_management" {
+  count = var.write_messagebus_secrets ? 1 : 0
+
+  name         = "velotime-messagebus-management"
+  value        = var.messagebus_management_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}

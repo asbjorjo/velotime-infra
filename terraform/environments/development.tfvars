@@ -11,3 +11,7 @@ database_plan_node_count  = 1
 database_plan_storage_gib = 10
 database_plan_backups     = "mini"
 azure_location            = "swedencentral"
+servicebus_location       = "norwayeast"
+# The namespace and its two vault secrets were created by hand: import the namespace, keep the secrets.
+servicebus_import_existing = true
+servicebus_manage_secrets  = false
