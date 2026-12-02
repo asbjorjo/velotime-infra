@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../applications
+patches:
+  - path: component-paths.yaml
+  # Production gets no seed data, so no bootstrap secret either (VeloTimer production cluster plan).
+  - patch: |-
+      $patch: delete
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: velotime-bootstrap-secrets
+        namespace: flux-system
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+      name: velotime
+    patch: |-
+      - op: test
+        path: /spec/dependsOn/2/name
+        value: velotime-bootstrap-secrets
+      - op: remove
+        path: /spec/dependsOn/2

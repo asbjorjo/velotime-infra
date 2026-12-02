@@ -1,0 +1,16 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: velotime-migration
+  namespace: flux-system
+spec:
+  values:
+    global:
+      # Keep in step with the GitRepository tag (applications/velotime-namespace).
+      image:
+        tag: 2.1.0-alpha.139
+      oidcAuthority: https://auth.veloti.me/
+    # The v1 migration agent stays off until the cut-over from v1 (docs/legacy-statistics-migration-plan.md):
+    # enable it here with its cutoverUtc then.
+    velotime-agent-legacy:
+      enabled: false

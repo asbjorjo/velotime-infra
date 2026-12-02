@@ -1,0 +1,13 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: velotime
+  namespace: flux-system
+spec:
+  interval: 1h
+  # Production runs a tagged release, promoted by a pull request that moves this tag and global.image.tag in
+  # applications/velotime and applications/velotime-migration together (VeloTimer production cluster plan,
+  # Decisions). The publish workflow commits the chart image tag after the version tag, so the chart at a tag
+  # still names the previous images: always set global.image.tag explicitly.
+  ref:
+    tag: v2.1.0-alpha.139
