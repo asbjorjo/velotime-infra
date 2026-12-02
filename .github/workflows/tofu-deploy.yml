@@ -188,6 +188,11 @@ jobs:
 
       - name: Remove Saved Plan
         if: success()
+        # The apply is done; a leftover plan in the state bucket must not stop the next environment.
+        continue-on-error: true
         run: |
-          aws s3 rm "s3://${BACKEND_BUCKET}/${PLAN_PREFIX}/" --recursive \
-            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+          # Delete the two objects by name: the state credentials may delete but not list.
+          for object in terraform.tfplan terraform.lock.hcl; do
+            aws s3 rm "s3://${BACKEND_BUCKET}/${PLAN_PREFIX}/${object}" \
+              --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+          done
