@@ -4,3 +4,11 @@ resources:
   - ../../../infrastructure
 patches:
   - path: component-paths.yaml
+  # KEDA only scales the replay lanes, which development no longer runs (production keeps both).
+  - patch: |-
+      $patch: delete
+      apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: keda
+        namespace: flux-system
