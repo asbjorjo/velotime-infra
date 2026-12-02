@@ -47,12 +47,14 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
-      # Replay lane (VeloTimer production cluster plan, Part 3): idle except during passing replays.
+      # Replay lane (VeloTimer production cluster plan, Part 3): KEDA keeps it at 0 pods except during passing replays.
       replay:
         resources:
           requests:
             cpu: 5m
             memory: 160Mi
+        autoscaling:
+          enabled: true
     module-statistics-processor:
       resources:
         requests:
@@ -60,12 +62,14 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
-      # Replay lane (VeloTimer production cluster plan, Part 3): idle except during passing replays.
+      # Replay lane (VeloTimer production cluster plan, Part 3): KEDA keeps it at 0 pods except during passing replays.
       replay:
         resources:
           requests:
             cpu: 5m
             memory: 160Mi
+        autoscaling:
+          enabled: true
     # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
     # surge pod during rollouts, so development requests 5m everywhere (measured use is 5-80m at rest).
     module-profiles-api:
