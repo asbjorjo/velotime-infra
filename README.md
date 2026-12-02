@@ -262,6 +262,15 @@ collector remain independently managed.
 The VeloTimer message-bus topology Helm hook needs a separate Key Vault secret
 named `velotime-messagebus-management` containing a Service Bus connection string
 with Manage rights. Do not reuse the runtime `velotime-messagebus` credential.
+
+The Service Bus namespace itself is `terraform/servicebus`: `velotime-<basename>` in the
+`velotime-infra-<basename>` resource group, `Standard` tier, region `servicebus_location` (Norway East),
+with `prevent_destroy` so a plan that would replace it fails. Topics and subscriptions stay with the chart's
+topology Job. In production Terraform also creates the access rules `velotime` (Listen, Send) and
+`velotime-management` (Manage) and writes their connection strings to `velotime-messagebus` and
+`velotime-messagebus-management`. Development's namespace and both secrets were created by hand:
+`servicebus_import_existing = true` imports the namespace (a no-op once it is in state) and
+`servicebus_manage_secrets = false` leaves the hand-set secrets alone.
 The `velotime-secrets` ExternalSecret syncs it into the
 `velotime-messagebus-management` Kubernetes Secret under the
 `ConnectionStrings__MessageBusManagement` key, which the chart's topology Job

@@ -124,3 +124,23 @@ variable "termination_protection" {
   type        = bool
   default     = false
 }
+
+variable "write_messagebus_secrets" {
+  default     = false
+  description = "Write velotime-messagebus and velotime-messagebus-management from the Terraform-managed namespace. Leave false where they were set by hand (development)."
+  type        = bool
+}
+
+variable "messagebus_connection_string" {
+  default     = null
+  description = "Runtime Service Bus connection string (Listen, Send), stored in the vault as velotime-messagebus."
+  type        = string
+  sensitive   = true
+}
+
+variable "messagebus_management_connection_string" {
+  default     = null
+  description = "Manage-rights Service Bus connection string, stored in the vault as velotime-messagebus-management."
+  type        = string
+  sensitive   = true
+}

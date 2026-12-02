@@ -59,6 +59,25 @@ module "database" {
   keycloak_username = var.keycloak_database_username
 }
 
+module "servicebus" {
+  source = "./servicebus"
+
+  basename            = var.basename
+  location            = var.servicebus_location
+  resource_group_name = module.keyvault.resource_group_name
+  sku                 = var.servicebus_sku
+  create_access_rules = var.servicebus_manage_secrets
+}
+
+data "azurerm_client_config" "current" {}
+
+# Adopt a namespace created by hand before Terraform managed it (development). A no-op once it is in state.
+import {
+  for_each = var.servicebus_import_existing ? toset(["existing"]) : toset([])
+  to       = module.servicebus.azurerm_servicebus_namespace.instance
+  id       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/velotime-infra-${var.basename}/providers/Microsoft.ServiceBus/namespaces/velotime-${var.basename}"
+}
+
 module "keyvault" {
   source = "./keyvault"
 
@@ -89,4 +108,8 @@ module "keyvault" {
   keycloak_database_admin_database = module.database.database_admin_database
   keycloak_database_admin_username = module.database.database_admin_username
   keycloak_database_admin_password = module.database.database_admin_password
+
+  write_messagebus_secrets                = var.servicebus_manage_secrets
+  messagebus_connection_string            = module.servicebus.runtime_connection_string
+  messagebus_management_connection_string = module.servicebus.management_connection_string
 }

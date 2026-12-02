@@ -128,3 +128,25 @@ variable "azure_eso_object_id" {
   description = "Azure AD object id of the External Secrets service principal, granted read-only access to the Key Vault."
   type        = string
 }
+variable "servicebus_location" {
+  description = "Azure region for the Service Bus namespace."
+  type        = string
+}
+
+variable "servicebus_sku" {
+  default     = "Standard"
+  description = "Service Bus tier (topics need Standard or Premium)."
+  type        = string
+}
+
+variable "servicebus_import_existing" {
+  default     = false
+  description = "Import an existing velotime-<basename> namespace in velotime-infra-<basename> instead of creating it."
+  type        = bool
+}
+
+variable "servicebus_manage_secrets" {
+  default     = true
+  description = "Create the namespace access rules and write velotime-messagebus and velotime-messagebus-management to the vault. False keeps hand-set credentials (development)."
+  type        = bool
+}
