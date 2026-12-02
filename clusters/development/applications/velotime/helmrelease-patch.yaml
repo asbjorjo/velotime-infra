@@ -33,6 +33,16 @@ spec:
             namespace: gateway-system
         hostnames:
           - api.development.veloti.me
+    # Fewer Service Bus session slots than the app default (32) for the smaller dev cluster.
+    # Needs a VeloTime chart with messaging.consumer.maxConcurrentSessions on the processors.
+    module-timing-processor:
+      messaging:
+        consumer:
+          maxConcurrentSessions: 16
+    module-statistics-processor:
+      messaging:
+        consumer:
+          maxConcurrentSessions: 16
     webui:
       resources:
         requests:
