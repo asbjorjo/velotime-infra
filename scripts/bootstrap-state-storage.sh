@@ -19,13 +19,14 @@
 #                       then delete the user's older keys
 #   --skip-github       Do not write GitHub variables or secrets; print the key once instead
 #   --allow-empty-state Write GitHub settings even when the bucket has no state yet
-#                       (only for an environment that has never been applied)
+#                       (only for an environment that has never been applied);
+#                       bucket access is still verified
 #   -h, --help          Show this help
 #
 # Environment:
 #   UPCLOUD_TOKEN       UpCloud API token with Object Storage permissions (required)
 #
-# Requires: upctl, curl, jq, gh (unless --skip-github), aws (for the state check).
+# Requires: upctl, curl, jq, aws, gh (unless --skip-github).
 
 set -euo pipefail
 
@@ -65,10 +66,8 @@ if [ "$SKIP_GITHUB" = false ]; then
   if [ -z "$REPO" ]; then
     REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
   fi
-  if [ "$ALLOW_EMPTY_STATE" = false ]; then
-    command -v aws >/dev/null || die "aws CLI is needed to check for existing state (or pass --allow-empty-state)"
-  fi
 fi
+command -v aws >/dev/null || die "aws CLI is needed to verify bucket access"
 for env in "${ENVIRONMENTS[@]}"; do
   [[ "$env" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || die "'$env' is not a valid bucket name"
   if [ "$SKIP_GITHUB" = false ]; then
@@ -159,7 +158,7 @@ for env in "${ENVIRONMENTS[@]}"; do
   # --- Access key ----------------------------------------------------------
   old_keys="$(upctl object-storage access-key list "$SERVICE_UUID" --username "$user" -o json | jq -r '.[].access_key_id')"
   if [ -n "$old_keys" ] && [ "$ROTATE" = false ]; then
-    log "[$env] user already has an access key; leaving it and GitHub untouched (use --rotate-key to replace it)"
+    log "[$env] user already has an access key; leaving it and GitHub untouched (use --rotate-key to verify access with a new key and update GitHub)"
     continue
   fi
   key_json="$(upctl object-storage access-key create "$SERVICE_UUID" --username "$user" -o json)"
@@ -168,22 +167,24 @@ for env in "${ENVIRONMENTS[@]}"; do
   [ -n "$key_id" ] && [ -n "$key_secret" ] || die "[$env] access key creation returned no secret"
   log "[$env] access key $key_id created"
 
-  # --- State check ---------------------------------------------------------
-  if [ "$SKIP_GITHUB" = false ] && [ "$ALLOW_EMPTY_STATE" = false ]; then
-    # New keys can take a moment before S3 accepts them.
-    found=""
-    for attempt in 1 2 3 4 5 6; do
-      if listing="$(AWS_ACCESS_KEY_ID="$key_id" AWS_SECRET_ACCESS_KEY="$key_secret" \
-          aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --region "$SERVICE_REGION" \
-          --bucket "$bucket" --query 'Contents[].Key' --output text 2>/dev/null)"; then
-        found="checked"; break
-      fi
-      sleep $((attempt * 5))
-    done
-    if [ -z "$found" ]; then
-      drop_key "$user" "$key_id"
-      die "[$env] new key cannot list bucket $bucket; check the policy. GitHub was not changed."
+  # --- Access and state checks ---------------------------------------------
+  # Verify the policy with the new key before printing it or storing it in
+  # GitHub. New keys can take a moment before S3 accepts them.
+  found=""
+  for attempt in 1 2 3 4 5 6; do
+    if listing="$(AWS_ACCESS_KEY_ID="$key_id" AWS_SECRET_ACCESS_KEY="$key_secret" \
+        aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --region "$SERVICE_REGION" \
+        --bucket "$bucket" --query 'Contents[].Key' --output text 2>/dev/null)"; then
+      found="checked"; break
     fi
+    sleep $((attempt * 5))
+  done
+  if [ -z "$found" ]; then
+    drop_key "$user" "$key_id"
+    die "[$env] new key cannot list bucket $bucket; check the access key and inline policy. GitHub was not changed."
+  fi
+  log "[$env] bucket access verified"
+  if [ "$SKIP_GITHUB" = false ] && [ "$ALLOW_EMPTY_STATE" = false ]; then
     for state_key in "${STATE_KEYS[@]}"; do
       if ! grep -qwF "$state_key" <<<"$listing"; then
         drop_key "$user" "$key_id"

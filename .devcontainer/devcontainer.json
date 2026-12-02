@@ -22,7 +22,8 @@
 		"ghcr.io/helpers4/devcontainer/shell-history:1": {},
 		"ghcr.io/helpers4/devcontainer/claude-dev:1": {
 			"installCli": true
-		}
+		},
+		"ghcr.io/devcontainers/features/aws-cli:1": {}
 	},
 	// Configure tool-specific properties.
 	"customizations": {
