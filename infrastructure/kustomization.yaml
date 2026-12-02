@@ -16,3 +16,4 @@ resources:
   - opentelemetry-operator/flux-kustomization.yaml
   - keycloak-namespace/flux-kustomization.yaml
   - keycloak-operator/flux-kustomization.yaml
+  - keda/flux-kustomization.yaml

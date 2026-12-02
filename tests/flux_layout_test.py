@@ -565,6 +565,20 @@ class FluxLayoutTests(unittest.TestCase):
                     replay["rules"],
                 )
 
+    def test_keda_scales_the_development_replay_lanes(self):
+        self.assertEqual(self.components["keda"][0], "infrastructure")
+        keda = next(resource for resource in self.workloads["keda"] if resource["kind"] == "HelmRelease")
+        self.assertEqual(keda["spec"]["chart"]["spec"]["version"], "2.21.0")
+        self.assertEqual(keda["spec"]["values"]["watchNamespace"], "velotime")
+        # Development trims the CPU requests through the Flux Kustomization's patch.
+        patch = self.components["keda"][1]["spec"]["patches"][0]
+        self.assertEqual(patch["target"], {"kind": "HelmRelease", "name": "keda", "namespace": "keda"})
+        self.assertIn("cpu: 10m", patch["patch"])
+        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+        for processor in ("module-timing-processor", "module-statistics-processor"):
+            with self.subTest(processor=processor):
+                self.assertTrue(release["spec"]["values"][processor]["replay"]["autoscaling"]["enabled"])
+
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
             owners = [
