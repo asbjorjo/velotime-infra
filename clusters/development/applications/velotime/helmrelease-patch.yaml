@@ -47,14 +47,9 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
-      # Replay lane (VeloTimer production cluster plan, Part 3): KEDA keeps it at 0 pods except during passing replays.
+      # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
       replay:
-        resources:
-          requests:
-            cpu: 5m
-            memory: 160Mi
-        autoscaling:
-          enabled: true
+        enabled: false
     module-statistics-processor:
       resources:
         requests:
@@ -62,14 +57,9 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
-      # Replay lane (VeloTimer production cluster plan, Part 3): KEDA keeps it at 0 pods except during passing replays.
+      # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
       replay:
-        resources:
-          requests:
-            cpu: 5m
-            memory: 160Mi
-        autoscaling:
-          enabled: true
+        enabled: false
     # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
     # surge pod during rollouts, so development requests 5m everywhere (measured use is 5-80m at rest).
     module-profiles-api:
@@ -103,17 +93,13 @@ spec:
       topics:
         - name: velotime-agent
           subscriptions:
-            # Live passings only; replayed passings (ReplayRequestId set) take the session-free replay lane.
+            # Live and replayed passings: development runs no replay lane (production keeps the chart's
+            # timing-replay subscription and IS NULL filter).
             - name: timing
               requiresSession: true
               rules:
                 - name: PassingObservedV1
-                  sqlFilter: MessageName = 'PassingObservedV1' AND ReplayRequestId IS NULL
-            - name: timing-replay
-              requiresSession: false
-              rules:
-                - name: PassingObservedV1
-                  sqlFilter: MessageName = 'PassingObservedV1' AND ReplayRequestId IS NOT NULL
+                  sqlFilter: MessageName = 'PassingObservedV1'
             - name: infrastructure
               requiresSession: false
               rules:
@@ -157,16 +143,11 @@ spec:
               requiresSession: true
               rules:
                 - name: PassingRecordedV1
-                  sqlFilter: MessageName = 'PassingRecordedV1' AND Replay IS NULL
+                  sqlFilter: MessageName = 'PassingRecordedV1'
                 - name: TransponderOwnershipChanged
                   sqlFilter: MessageName = 'TransponderOwnershipChanged'
                 - name: InstallationFacilityChangedV1
                   sqlFilter: MessageName = 'InstallationFacilityChangedV1'
-            - name: statistics-replay
-              requiresSession: false
-              rules:
-                - name: PassingRecordedV1
-                  sqlFilter: MessageName = 'PassingRecordedV1' AND Replay IS NOT NULL
         - name: velotime-facilities
           subscriptions:
             - name: statistics
