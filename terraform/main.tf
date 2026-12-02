@@ -35,6 +35,8 @@ module "cache" {
 
   admin_ip_filter = var.admin_ip_filter
   db_username     = var.cache_db_username
+
+  termination_protection = var.termination_protection
 }
 
 module "database" {
@@ -47,6 +49,10 @@ module "database" {
   plan_node_count  = var.database_plan_node_count
   plan_storage_gib = var.database_plan_storage_gib
   plan_backups     = var.database_plan_backups
+
+  maintenance_window_dow  = var.database_maintenance_window_dow
+  maintenance_window_time = var.database_maintenance_window_time
+  termination_protection  = var.termination_protection
 
   username = var.database_username
 

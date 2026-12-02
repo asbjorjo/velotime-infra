@@ -101,6 +101,18 @@ variable "keycloak_database_username" {
   sensitive   = true
 }
 
+variable "database_maintenance_window_dow" {
+  default     = null
+  description = "Database maintenance window day of week (lower case weekday name). Null keeps UpCloud's default."
+  type        = string
+}
+
+variable "database_maintenance_window_time" {
+  default     = null
+  description = "Database maintenance window start in UTC (hh:mm:ss). Null keeps UpCloud's default."
+  type        = string
+}
+
 variable "termination_protection" {
   description = "Protect resources from deletion and shutdown"
   type        = bool
