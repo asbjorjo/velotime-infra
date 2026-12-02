@@ -112,4 +112,7 @@ module "keyvault" {
   write_messagebus_secrets                = var.servicebus_manage_secrets
   messagebus_connection_string            = module.servicebus.runtime_connection_string
   messagebus_management_connection_string = module.servicebus.management_connection_string
+
+  agent_token_send_connection_string   = module.servicebus.agent_token_send_connection_string
+  agent_token_listen_connection_string = module.servicebus.agent_token_listen_connection_string
 }

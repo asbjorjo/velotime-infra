@@ -38,3 +38,22 @@ resource "azurerm_servicebus_namespace_authorization_rule" "management" {
   send         = true
   manage       = true
 }
+
+# Agent token signing rules (VeloTimer docs/agent-onboarding-plan.md). Only the Timing API holds their keys and signs
+# one-hour SAS tokens with them: Send scoped to the agent topic, Listen scoped to one agent's control subscription.
+# Rotating a key is the emergency stop for every agent. New in every environment, so created everywhere.
+resource "azurerm_servicebus_namespace_authorization_rule" "agent_token_send" {
+  name         = "agent-token-send"
+  namespace_id = azurerm_servicebus_namespace.instance.id
+  listen       = false
+  send         = true
+  manage       = false
+}
+
+resource "azurerm_servicebus_namespace_authorization_rule" "agent_token_listen" {
+  name         = "agent-token-listen"
+  namespace_id = azurerm_servicebus_namespace.instance.id
+  listen       = true
+  send         = false
+  manage       = false
+}
