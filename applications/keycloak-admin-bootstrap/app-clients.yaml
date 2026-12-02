@@ -1,5 +1,5 @@
 # Keeps the velotime-apps public client (third-party apps, Authorization Code with PKCE and consent) in shape.
-# Extra redirect URIs for registered apps go in VELOTIME_APPS_REDIRECT_URIS (comma-separated), per cluster.
+# Extra redirect URIs for registered apps go in VELOTIME_APPS_REDIRECT_URIS (comma-separated); both clusters share this base.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -33,8 +33,9 @@ spec:
                 - -B
                 - /scripts/app_clients.py
               env:
+                # Registered apps, applied in every cluster that runs this component.
                 - name: VELOTIME_APPS_REDIRECT_URIS
-                  value: ""
+                  value: "me.veloti.pursuittimer://auth"
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
