@@ -14,7 +14,7 @@
 - Use the same OpenTofu version as CI (`1.12.5`) when reproducing workflow behavior.
 - If OpenTofu `1.12.5`, `kubectl`, or the Python test virtual environment with `tests/requirements.txt` installed is unavailable, do not attempt a global install; state clearly which validation steps were skipped and why, and ask before installing tooling.
 - Environment-backed plan/apply requires S3-compatible backend configuration for UpCloud Object Storage. Do not run a state-backed command until the intended environment and backend are explicit.
-- Review `.github/workflows/terraform-plan.yml`, `.github/workflows/terraform-apply.yml`, and `.github/workflows/flux-bootstrap-apply.yml` before changing CI or deployment behavior.
+- Review `.github/workflows/terraform-plan.yml`, `.github/workflows/terraform-apply.yml`, `.github/workflows/tofu-deploy.yml`, and `.github/workflows/flux-bootstrap-apply.yml` before changing CI or deployment behavior.
 - For Flux changes, build the cluster root, layer aggregators, and effective component paths with `kubectl kustomize`. With `tests/requirements.txt` installed in an external Python virtual environment, run `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p '*_test.py' -v`. Keycloak safety tests live in `applications/keycloak-admin-bootstrap`.
 
 ## Git Workflow

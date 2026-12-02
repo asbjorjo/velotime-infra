@@ -14,9 +14,11 @@ covered by this configuration and must be maintained separately.
 Workflows use GitHub [deployment environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment):
 
 - Pull requests to `main` or `production` run `tofu -chdir=terraform fmt -check` and `tofu -chdir=flux-bootstrap fmt -check` only.
-- Pushes to `main` run the core `terraform/` deployment (development plan and apply, then production plan and apply, each waiting for approval on the `production` environment). After each environment's core apply succeeds, that environment's `flux-bootstrap/` deployment runs plan and apply automatically.
+- Pushes to `main` run the core `terraform/` deployment for development, then production, through the reusable [`tofu-deploy.yml`](.github/workflows/tofu-deploy.yml). After each environment's core deployment succeeds, that environment's `flux-bootstrap/` deployment runs.
+- The plan job saves the plan (`tofu plan -out`), shows it in the job summary (a `Plan:` line plus the full plan under a fold), and stores the saved plan and the provider lock file in the environment's state bucket under `velotime-infra/plans/<run id>-<attempt>/`. The apply job fetches them, initialises with that lock file (`-lockfile=readonly`), runs `tofu apply` on exactly that plan, and then removes it. If the state changed after the plan, the apply fails as stale; re-run the whole workflow to plan again. When the plan has no changes, the apply job is skipped. Plans are not stored as workflow artifacts because saved plans can hold secret values and this repository is public.
+- The Flux bootstrap job plans with `-out`, shows the plan in its summary, and applies that saved plan in the same job, because the runner's IP is only allowed on the cluster API while the job runs.
 
-Production is gated by required reviewers on the `production` GitHub Environment. Each production job that uses it (plan, apply, and the Flux bootstrap) waits for approval, so read the production plan output before approving the apply job. Keep Terraform variables and secrets on the `development` and `production` environments.
+Production is gated by required reviewers on the `production` GitHub Environment. Each production job that uses it (plan, apply, and the Flux bootstrap) waits for approval, so read the production plan in the plan job's summary before approving the apply job. Keep Terraform variables and secrets on the `development` and `production` environments.
 
 Each deployment job's GitHub Environment is used as the state bucket name and selects a committed variable file:
 

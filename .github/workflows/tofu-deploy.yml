@@ -1,0 +1,193 @@
+name: "OpenTofu Plan and Apply"
+
+# Plans the core terraform/ deployment for one environment, shows the plan in
+# the job summary, stores the saved plan in that environment's state bucket,
+# and applies exactly that plan in a second job. The apply job is skipped when
+# the plan has no changes.
+#
+# Saved plans can hold secret values, and this repository is public, so plans
+# go to the private state bucket instead of workflow artifacts.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Deployment environment (GitHub Environment, state bucket and tfvars name)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # UpCloud Object Storage does not support the AWS CLI's default checksums.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  plan:
+    name: "OpenTofu Plan (${{ inputs.environment }})"
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: opentofu-plan-${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+      plan_prefix: ${{ steps.plan.outputs.plan_prefix }}
+
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.UPCLOUD_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.UPCLOUD_S3_SECRET_ACCESS_KEY }}
+      UPCLOUD_TOKEN: ${{ secrets.UPCLOUD_TOKEN }}
+      TF_VAR_ssh_keys: ${{ secrets.CLUSTER_SSH_KEYS }}
+      TF_VAR_admin_ip_filter: ${{ vars.ADMIN_IP_FILTER }}
+      TF_VAR_azure_eso_object_id: ${{ vars.AZURE_ESO_OBJECT_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_TF_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_USE_OIDC: true
+      BACKEND_BUCKET: ${{ inputs.environment }}
+      BACKEND_ENDPOINT: ${{ vars.BACKEND_ENDPOINT }}
+      BACKEND_REGION: ${{ vars.BACKEND_REGION }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: "1.12.5"
+          tofu_wrapper: false
+
+      - name: OpenTofu Init
+        run: |
+          tofu -chdir=terraform init -input=false \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="endpoints={s3=\"${BACKEND_ENDPOINT}\"}" \
+            -backend-config="skip_region_validation=true"
+
+      - name: OpenTofu Validate
+        run: tofu -chdir=terraform validate -no-color
+
+      - name: OpenTofu Plan
+        id: plan
+        run: |
+          set +e
+          tofu -chdir=terraform plan -no-color -input=false -detailed-exitcode \
+            -out=tfplan -var-file="environments/${DEPLOY_ENVIRONMENT}.tfvars"
+          code=$?
+          set -e
+          case "$code" in
+            0) has_changes=false ;;
+            2) has_changes=true ;;
+            *) exit "$code" ;;
+          esac
+          {
+            echo "has_changes=${has_changes}"
+            echo "plan_prefix=velotime-infra/plans/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Show Plan in Summary
+        run: |
+          tofu -chdir=terraform show -no-color tfplan > plan.txt
+          {
+            echo "## OpenTofu plan: ${DEPLOY_ENVIRONMENT}"
+            echo
+            if [ "${{ steps.plan.outputs.has_changes }}" = "true" ]; then
+              grep -E '^Plan:' plan.txt || echo "Changes planned."
+              echo
+              echo "The apply job applies exactly this plan."
+            else
+              echo "No changes. The apply job will be skipped."
+            fi
+            echo
+            echo "<details><summary>Full plan</summary>"
+            echo
+            echo '```'
+            # Job summaries are limited to 1 MiB.
+            head -c 900000 plan.txt
+            echo
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store Saved Plan
+        if: steps.plan.outputs.has_changes == 'true'
+        env:
+          PLAN_PREFIX: ${{ steps.plan.outputs.plan_prefix }}
+        run: |
+          target="s3://${BACKEND_BUCKET}/${PLAN_PREFIX}"
+          aws s3 cp terraform/tfplan "${target}/terraform.tfplan" \
+            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+          aws s3 cp terraform/.terraform.lock.hcl "${target}/terraform.lock.hcl" \
+            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+
+  apply:
+    name: "OpenTofu Apply (${{ inputs.environment }})"
+    needs: plan
+    if: needs.plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: opentofu-apply-${{ inputs.environment }}
+      cancel-in-progress: false
+
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.UPCLOUD_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.UPCLOUD_S3_SECRET_ACCESS_KEY }}
+      UPCLOUD_TOKEN: ${{ secrets.UPCLOUD_TOKEN }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_TF_CLIENT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_USE_OIDC: true
+      BACKEND_BUCKET: ${{ inputs.environment }}
+      BACKEND_ENDPOINT: ${{ vars.BACKEND_ENDPOINT }}
+      BACKEND_REGION: ${{ vars.BACKEND_REGION }}
+      PLAN_PREFIX: ${{ needs.plan.outputs.plan_prefix }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: "1.12.5"
+          tofu_wrapper: false
+
+      - name: Fetch Saved Plan
+        run: |
+          source="s3://${BACKEND_BUCKET}/${PLAN_PREFIX}"
+          aws s3 cp "${source}/terraform.tfplan" terraform/tfplan \
+            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+          aws s3 cp "${source}/terraform.lock.hcl" terraform/.terraform.lock.hcl \
+            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
+
+      # The plan job's lock file pins the same provider builds the plan used.
+      - name: OpenTofu Init
+        run: |
+          tofu -chdir=terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="endpoints={s3=\"${BACKEND_ENDPOINT}\"}" \
+            -backend-config="skip_region_validation=true"
+
+      # Fails as stale if the state changed after the plan was made.
+      - name: OpenTofu Apply Saved Plan
+        run: tofu -chdir=terraform apply -input=false tfplan
+
+      - name: Remove Saved Plan
+        if: success()
+        run: |
+          aws s3 rm "s3://${BACKEND_BUCKET}/${PLAN_PREFIX}/" --recursive \
+            --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
