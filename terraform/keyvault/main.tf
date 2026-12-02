@@ -223,3 +223,18 @@ resource "azurerm_key_vault_secret" "messagebus_management" {
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
 }
+
+# Agent token signing rules for the Timing API (VeloTimer docs/agent-onboarding-plan.md).
+resource "azurerm_key_vault_secret" "agent_token_send" {
+  name         = "velotime-agent-token-send"
+  value        = var.agent_token_send_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "agent_token_listen" {
+  name         = "velotime-agent-token-listen"
+  value        = var.agent_token_listen_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}

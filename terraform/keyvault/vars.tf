@@ -144,3 +144,15 @@ variable "messagebus_management_connection_string" {
   type        = string
   sensitive   = true
 }
+
+variable "agent_token_send_connection_string" {
+  description = "Connection string of the agent-token-send rule (Send only), stored in the vault as velotime-agent-token-send."
+  type        = string
+  sensitive   = true
+}
+
+variable "agent_token_listen_connection_string" {
+  description = "Connection string of the agent-token-listen rule (Listen only), stored in the vault as velotime-agent-token-listen."
+  type        = string
+  sensitive   = true
+}
