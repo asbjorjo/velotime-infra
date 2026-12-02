@@ -481,7 +481,8 @@ clusters, plus production-only checks. The differences:
   after the version tag, so the chart at a tag still names the previous images). List the migrations and topology
   changes between the two tags in the PR and say whether it is a maintenance release.
 - **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
-  run 1, and the replay lanes scale 0 to 2 with KEDA. No seed data: `bootstrap.enabled: false` and no
+  run 1, and the replay lanes scale 0 to 2 with KEDA. (Development runs no replay lane: its topology override
+  sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
   `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
   migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.

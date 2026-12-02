@@ -540,45 +540,29 @@ class FluxLayoutTests(unittest.TestCase):
         # Agents provision their own per-agent subscriptions on the control topic.
         self.assertEqual(topics["velotime-agent-control"]["subscriptions"], [])
 
-    def test_development_topology_has_the_replay_lane(self):
+    def test_development_live_processors_take_replayed_passings(self):
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
         )
+        values = release["spec"]["values"]
         topics = {
             topic["name"]: {sub["name"]: sub for sub in topic["subscriptions"]}
-            for topic in release["spec"]["values"]["messageBusTopology"]["topics"]
+            for topic in values["messageBusTopology"]["topics"]
         }
-        lanes = {
-            ("velotime-agent", "timing", "timing-replay"): ("PassingObservedV1", "ReplayRequestId"),
-            ("velotime-timing", "statistics", "statistics-replay"): ("PassingRecordedV1", "Replay"),
+        live = {
+            ("velotime-agent", "timing"): "PassingObservedV1",
+            ("velotime-timing", "statistics"): "PassingRecordedV1",
         }
-        for (topic, live_name, replay_name), (rule, header) in lanes.items():
+        for (topic, name), rule in live.items():
             with self.subTest(topic=topic):
-                live = topics[topic][live_name]
-                replay = topics[topic][replay_name]
-                self.assertTrue(live["requiresSession"])
-                self.assertFalse(replay["requiresSession"])
-                live_filter = next(r["sqlFilter"] for r in live["rules"] if r["name"] == rule)
-                self.assertEqual(f"MessageName = '{rule}' AND {header} IS NULL", live_filter)
-                self.assertEqual(
-                    [{"name": rule, "sqlFilter": f"MessageName = '{rule}' AND {header} IS NOT NULL"}],
-                    replay["rules"],
-                )
-
-    def test_keda_scales_the_development_replay_lanes(self):
-        self.assertEqual(self.components["keda"][0], "infrastructure")
-        keda = next(resource for resource in self.workloads["keda"] if resource["kind"] == "HelmRelease")
-        self.assertEqual(keda["spec"]["chart"]["spec"]["version"], "2.21.0")
-        self.assertEqual(keda["spec"]["values"]["watchNamespace"], "velotime")
-        # Development trims the CPU requests through the Flux Kustomization's patch.
-        patch = self.components["keda"][1]["spec"]["patches"][0]
-        self.assertEqual(patch["target"], {"kind": "HelmRelease", "name": "keda", "namespace": "keda"})
-        self.assertIn("cpu: 10m", patch["patch"])
-        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+                subscription = topics[topic][name]
+                self.assertTrue(subscription["requiresSession"])
+                self.assertIn({"name": rule, "sqlFilter": f"MessageName = '{rule}'"}, subscription["rules"])
+                self.assertFalse(any(sub.endswith("-replay") for sub in topics[topic]))
         for processor in ("module-timing-processor", "module-statistics-processor"):
             with self.subTest(processor=processor):
-                self.assertTrue(release["spec"]["values"][processor]["replay"]["autoscaling"]["enabled"])
+                self.assertEqual(values[processor]["replay"], {"enabled": False})
 
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
@@ -1175,8 +1159,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
 
     test_bootstrap_runs_as_velotime_hook_after_migrations = None
     test_development_agent_topology_matches_chart_control_plane = None
-    test_development_topology_has_the_replay_lane = None
-    test_keda_scales_the_development_replay_lanes = None
+    test_development_live_processors_take_replayed_passings = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
 
