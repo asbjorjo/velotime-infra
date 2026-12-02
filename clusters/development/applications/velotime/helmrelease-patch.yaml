@@ -12,12 +12,21 @@ spec:
     # leave one ready (docs/production-cluster-plan.md Part 2; the chart adds a PodDisruptionBudget above 1 replica).
     # The other APIs stay at 1 to fit the two 1 vCPU / 4 GB development nodes.
     module-timing-api:
+      resources:
+        requests:
+          cpu: 10m
       replicaCount: 2
     module-facilities-api:
+      resources:
+        requests:
+          cpu: 10m
       replicaCount: 2
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
+      resources:
+        requests:
+          cpu: 10m
       replicaCount: 2
       # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
       # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
@@ -32,17 +41,42 @@ spec:
     # Fewer Service Bus session slots than the app default (32) for the smaller dev cluster.
     # Needs a VeloTime chart with messaging.consumer.maxConcurrentSessions on the processors.
     module-timing-processor:
+      resources:
+        requests:
+          cpu: 10m
       messaging:
         consumer:
           maxConcurrentSessions: 16
     module-statistics-processor:
+      resources:
+        requests:
+          cpu: 10m
       messaging:
         consumer:
           maxConcurrentSessions: 16
+    # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
+    # surge pod during rollouts, so development requests 10m everywhere (measured use is 5-80m at rest).
+    module-profiles-api:
+      resources:
+        requests:
+          cpu: 10m
+    module-notifications-api:
+      resources:
+        requests:
+          cpu: 10m
+    module-displays-api:
+      resources:
+        requests:
+          cpu: 10m
+    module-access-api:
+      resources:
+        requests:
+          cpu: 10m
     webui:
       replicaCount: 2
       resources:
         requests:
+          cpu: 10m
           memory: 256Mi
       httpRoute:
         hostnames:
