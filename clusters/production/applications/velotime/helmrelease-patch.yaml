@@ -67,5 +67,5 @@ spec:
     bootstrap:
       enabled: false
     # No messageBusTopology override: production uses the chart's topology from the pinned tag, so a promotion
-    # carries its own subscriptions and rules. Agents provision their own velotime-agent-control subscriptions at
-    # runtime.
+    # carries its own subscriptions and rules. The Timing processor owns the per-agent velotime-agent-control
+    # subscriptions (it has the management connection).

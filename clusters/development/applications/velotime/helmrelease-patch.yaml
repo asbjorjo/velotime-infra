@@ -111,32 +111,10 @@ spec:
                   sqlFilter: MessageName = 'AgentCapabilitiesV1'
                 - name: PassingReplayStatusV1
                   sqlFilter: MessageName = 'PassingReplayStatusV1'
-        # Commands to agents. Each agent provisions its own subscription at runtime, named
-        # after its agent ID with a correlation filter on AgentId, so none is declared here.
+        # Commands to agents. The Timing processor owns each agent's subscription (named after its agent ID, with an
+        # AgentId correlation filter), so none is declared here.
         - name: velotime-agent-control
-          subscriptions:
-            - name: x2-sola-dev
-              requiresSession: false
-              rules:
-                - name: PauseAgentCommand
-                  sqlFilter: MessageName = 'PauseAgentCommand'
-                - name: ResumeAgentCommand
-                  sqlFilter: MessageName = 'ResumeAgentCommand'
-                - name: ReportCapabilitiesCommandV1
-                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1'
-                - name: ReplayPassingsCommandV1
-                  sqlFilter: MessageName = 'ReplayPassingsCommandV1'
-            - name: velotimer-v1
-              requiresSession: false
-              rules:
-                - name: PauseAgentCommand
-                  sqlFilter: MessageName = 'PauseAgentCommand' AND AgentId = 'velotimer-v1'
-                - name: ResumeAgentCommand
-                  sqlFilter: MessageName = 'ResumeAgentCommand' AND AgentId = 'velotimer-v1'
-                - name: ReportCapabilitiesCommandV1
-                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1' AND AgentId = 'velotimer-v1'
-                - name: ReplayPassingsCommandV1
-                  sqlFilter: MessageName = 'ReplayPassingsCommandV1' AND AgentId = 'velotimer-v1'
+          subscriptions: []
         - name: velotime-timing
           subscriptions:
             - name: statistics
