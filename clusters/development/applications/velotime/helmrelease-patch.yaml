@@ -16,6 +16,20 @@ spec:
         requests:
           cpu: 5m
       replicaCount: 2
+      # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
+      # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
+      # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
+        rules:
+          - matches:
+              - path:
+                  type: PathPrefix
+                  value: /api/timing/agents
     module-facilities-api:
       resources:
         requests:
