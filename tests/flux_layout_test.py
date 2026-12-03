@@ -1293,7 +1293,8 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")
         self.assertNotIn("patches", self.components["keda"][1]["spec"])
-        self.assertEqual(self.release("keda")["spec"]["values"]["watchNamespace"], "velotime")
+        # Infrastructure reconciles before the velotime namespace exists, so KEDA must not depend on it.
+        self.assertNotIn("watchNamespace", self.release("keda")["spec"]["values"])
 
     def test_production_telemetry_is_labelled_production(self):
         collector = next(
