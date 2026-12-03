@@ -15,6 +15,15 @@ DEFAULT_REDIRECT_URIS = ("http://127.0.0.1/*",)
 DEFAULT_SCOPES = ("profile", "email", "roles", "web-origins", "basic", "velotime")
 OPTIONAL_SCOPES = ("offline_access",)
 CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
+# Service clients managed by KeycloakOIDCClient CRs (applications/keycloak-clients). The CRD cannot set "Full scope
+# allowed", and without it the service account's realm roles never reach its tokens: VeloTime answers 403 and the
+# Keycloak admin API refuses the directory client. Keycloak's default for clients created that way is off.
+SERVICE_CLIENT_IDS = (
+    "velotime.statistics.processor",
+    "velotime.timing.processor",
+    "velotime.users.migration",
+    "velotime.webui.directory",
+)
 
 
 def redirect_uris(value):
@@ -51,12 +60,28 @@ def desired(uris):
     }
 
 
-def find(api, token):
-    matches = api.request("GET", f"{CLIENTS_PATH}?{urlencode({'clientId': CLIENT_ID})}", token) or []
-    matches = [client for client in matches if client.get("clientId") == CLIENT_ID]
+def find(api, token, client_id=CLIENT_ID):
+    matches = api.request("GET", f"{CLIENTS_PATH}?{urlencode({'clientId': client_id})}", token) or []
+    matches = [client for client in matches if client.get("clientId") == client_id]
     if len(matches) > 1:
-        raise RuntimeError("Multiple clients matched the apps client ID")
+        raise RuntimeError("Multiple clients matched a client ID")
     return matches[0] if matches else None
+
+
+def ensure_service_clients_full_scope(api, token):
+    """Turns on full scope for the operator-managed service clients; ones the operator has not created yet wait."""
+    pending = []
+    for client_id in SERVICE_CLIENT_IDS:
+        client = find(api, token, client_id)
+        if client is None:
+            pending.append(client_id)
+            continue
+        if client.get("fullScopeAllowed") is True:
+            continue
+        api.request("PUT", f"{CLIENTS_PATH}/{client['id']}", token, payload={**client, "fullScopeAllowed": True})
+        if api.request("GET", f"{CLIENTS_PATH}/{client['id']}", token).get("fullScopeAllowed") is not True:
+            raise RuntimeError("Service client verification failed")
+    return pending
 
 
 def realm_scopes(api, token):
@@ -105,11 +130,12 @@ def reconcile(api, operator, uris):
     mismatched += [key for key, value in wanted["attributes"].items() if actual.get("attributes", {}).get(key) != value]
     if mismatched:
         raise RuntimeError("Apps client verification failed")
+    return ensure_service_clients_full_scope(api, token)
 
 
 def main():
     try:
-        reconcile(KeycloakAPI(), credentials("/credentials/operator"), redirect_uris(os.environ.get("VELOTIME_APPS_REDIRECT_URIS")))
+        pending = reconcile(KeycloakAPI(), credentials("/credentials/operator"), redirect_uris(os.environ.get("VELOTIME_APPS_REDIRECT_URIS")))
     except APIError as error:
         print(f"Apps client reconciliation failed (HTTP {error.status}); check operator permissions and realm readiness.", file=sys.stderr)
         return 1
@@ -117,6 +143,8 @@ def main():
         print("Apps client reconciliation failed; check connectivity, credentials, redirect URIs and realm readiness.", file=sys.stderr)
         return 1
     print("VeloTime apps client reconciled.")
+    if pending:
+        print(f"Service clients not created yet: {', '.join(pending)}.")
     return 0
 
 

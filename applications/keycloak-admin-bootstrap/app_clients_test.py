@@ -51,7 +51,7 @@ class AppClientTests(unittest.TestCase):
         return None
 
     def reconcile(self, uris=None):
-        app_clients.reconcile(self.api, {"client-id": "operator"}, uris or app_clients.redirect_uris(None))
+        return app_clients.reconcile(self.api, {"client-id": "operator"}, uris or app_clients.redirect_uris(None))
 
     def test_creates_a_public_pkce_client_with_consent_and_the_api_audience_scope(self):
         self.reconcile()
@@ -88,6 +88,17 @@ class AppClientTests(unittest.TestCase):
         self.assertEqual(client["rootUrl"], "https://apps.example.invalid")
         self.assertEqual(client["redirectUris"], ["http://127.0.0.1/*", "me.veloti.example:/callback"])
         self.assertIn("velotime", self.assigned["internal-1"]["default-client-scopes"])
+
+    def test_service_clients_get_full_scope_and_keep_their_settings(self):
+        self.clients["svc-1"] = {"id": "svc-1", "clientId": "velotime.webui.directory", "fullScopeAllowed": False,
+                                 "serviceAccountsEnabled": True, "attributes": {"keep": "me"}}
+        self.clients["svc-2"] = {"id": "svc-2", "clientId": "velotime.statistics.processor", "fullScopeAllowed": True}
+        pending = self.reconcile()
+        self.assertTrue(self.clients["svc-1"]["fullScopeAllowed"])
+        self.assertTrue(self.clients["svc-1"]["serviceAccountsEnabled"])
+        self.assertEqual(self.clients["svc-1"]["attributes"], {"keep": "me"})
+        self.assertNotIn(("PUT", f"{app_clients.CLIENTS_PATH}/svc-2"), [(m, p) for m, p, _ in self.writes])
+        self.assertEqual(pending, ["velotime.timing.processor", "velotime.users.migration"])
 
     def test_redirect_uris_reject_wildcards_and_values_without_a_scheme(self):
         for value in ("*", "/*", "callback", ":/callback"):
