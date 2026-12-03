@@ -492,6 +492,26 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assertNotIn(removed, roles)
         self.assertNotIn("realm", roles["velotime-users-migration"]["composites"])
 
+    def test_service_accounts_hold_their_realm_roles(self):
+        # VeloTimer maps these realm roles to platform permissions (AccessRealmRoles.ServicePermissions); a service
+        # account without its role gets 403 from the APIs it calls.
+        realm = yaml.safe_load(
+            (ROOT / "applications/keycloak-realm/keycloakrealmimport.yaml").read_text(),
+        )
+        roles = {role["name"] for role in realm["spec"]["realm"]["roles"]["realm"]}
+        clients = {
+            resource["metadata"]["name"]: resource
+            for resource in self.workloads["keycloak-clients"] if resource["kind"] == "KeycloakOIDCClient"
+        }
+        expected = {
+            "velotime.statistics.processor": "statistics-processor",
+            "velotime.users.migration": "velotime-users-migration",
+        }
+        for client, role in expected.items():
+            with self.subTest(client=client):
+                self.assertIn(role, roles)
+                self.assertIn(role, clients[client]["spec"]["client"]["serviceAccountRoles"])
+
     def test_webui_has_cache_but_no_messagebus_and_no_notifications_topic(self):
         release = next(
             resource for resource in self.workloads["velotime"]

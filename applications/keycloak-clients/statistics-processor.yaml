@@ -16,4 +16,6 @@ spec:
       secretRef:
         name: keycloak-realm-client-secrets
         key: statistics-processor
-    serviceAccountRoles: []
+    # Timing ownership lookups need timing.ownership.read, which VeloTime maps from this realm role.
+    serviceAccountRoles:
+      - statistics-processor

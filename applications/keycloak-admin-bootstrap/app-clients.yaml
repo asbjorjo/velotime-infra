@@ -1,4 +1,5 @@
-# Keeps the velotime-apps public client (third-party apps, Authorization Code with PKCE and consent) in shape.
+# Keeps the velotime-apps public client (third-party apps, Authorization Code with PKCE and consent) in shape, and
+# turns on "Full scope allowed" for the operator-managed service clients (the KeycloakOIDCClient CRD cannot).
 # Extra redirect URIs for registered apps go in VELOTIME_APPS_REDIRECT_URIS (comma-separated); both clusters share this base.
 apiVersion: batch/v1
 kind: CronJob
