@@ -12,7 +12,7 @@ spec:
     global:
       # Keep in step with the GitRepository tag (applications/velotime-namespace).
       image:
-        tag: 2.1.0-alpha.139
+        tag: 2.1.0-alpha.149
       oidcAudience: https://production.veloti.me
       oidcAuthority: https://auth.veloti.me/
     # Every HTTP service runs 2 replicas, so rollouts and node drains always leave one ready (VeloTimer production

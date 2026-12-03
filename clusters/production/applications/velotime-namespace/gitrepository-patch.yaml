@@ -10,4 +10,4 @@ spec:
   # Decisions). The publish workflow commits the chart image tag after the version tag, so the chart at a tag
   # still names the previous images: always set global.image.tag explicitly.
   ref:
-    tag: v2.1.0-alpha.139
+    tag: v2.1.0-alpha.149
