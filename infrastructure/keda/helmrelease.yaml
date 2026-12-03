@@ -29,8 +29,8 @@ spec:
     remediation:
       retries: 0
   values:
-    # Only the VeloTime namespace has ScaledObjects.
-    watchNamespace: velotime
+    # No watchNamespace: the chart would create RBAC in that namespace, and the velotime namespace only exists once
+    # the applications layer runs, after infrastructure. Watching all namespaces lets a fresh cluster bootstrap.
     resources:
       operator:
         requests:
