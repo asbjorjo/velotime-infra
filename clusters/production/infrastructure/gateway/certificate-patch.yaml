@@ -10,5 +10,6 @@ spec:
     # Covered ahead of the v1 cut-over without naming it on any route or listener, so external-dns leaves
     # veloti.me's record alone. The issuer validates it over DNS-01 (see cert-manager-issuer).
     - veloti.me
+    - www.veloti.me
     - auth.veloti.me
     - api.veloti.me
