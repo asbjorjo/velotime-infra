@@ -1,5 +1,3 @@
-import fnmatch
-import re
 import subprocess
 import tempfile
 import unittest
@@ -29,19 +27,6 @@ def identity(resource):
         resource["apiVersion"], resource["kind"],
         metadata.get("namespace", ""), metadata["name"],
     )
-
-
-def log_record_is_excluded(expressions, resource_attributes):
-    for expression in expressions:
-        match = re.fullmatch(
-            r'resource\.attributes\["([^"]+)"\] == "([^"]+)"',
-            expression,
-        )
-        if match is None:
-            raise AssertionError(f"Unsupported log exclusion expression: {expression}")
-        if resource_attributes.get(match.group(1)) == match.group(2):
-            return True
-    return False
 
 
 class FluxLayoutTests(unittest.TestCase):
@@ -919,10 +904,9 @@ class StandaloneCollectorTests:
                         ],
                     )
 
-    def test_node_collector_has_bounded_node_collection_and_explicit_log_selectors(self):
-        resources = self.node_resources
+    def test_node_collector_collects_node_metrics_only(self):
         collector = next(
-            resource for resource in resources
+            resource for resource in self.node_resources
             if resource["kind"] == "OpenTelemetryCollector"
         )
         config = collector["spec"]["config"]
@@ -933,57 +917,8 @@ class StandaloneCollectorTests:
             if resource["kind"] == "OpenTelemetryCollector"
         ))
         self.assertEqual(collector["spec"]["serviceAccount"], "node-telemetry")
-        filelog = config["receivers"]["filelog"]
-        self.assertEqual(filelog["start_at"], "end")
-        self.assertNotIn("storage", filelog)
-        self.assertNotIn("file_storage", config.get("extensions", {}))
-        self.assertEqual(filelog["include"], ["/var/log/pods/*/*/*.log"])
-        self.assertEqual(len(filelog["exclude"]), 3)
-        for pod_name in (
-            "node-telemetry-collector-abc123",
-            "cluster-telemetry-collector-abc123",
-        ):
-            path = f"/var/log/pods/velotime-instrumentation_{pod_name}_uid/collector/0.log"
-            self.assertTrue(any(
-                fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-            ))
-        for namespace, excluded in (("velotime", True), ("default", False)):
-            path = f"/var/log/pods/{namespace}_example-abc123_uid/app/0.log"
-            with self.subTest(namespace=namespace):
-                self.assertEqual(any(
-                    fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-                ), excluded)
-
-        selectors = config["processors"]["filter/logs"]["logs"]["log_record"]
-        expected = (
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "node-agent"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "cluster-state"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/otlp-logs": "true"}, True),
-            ({"k8s.namespace.name": "default"}, False),
-            ({}, False),
-        )
-        for attributes, excluded in expected:
-            with self.subTest(attributes=attributes):
-                self.assertEqual(
-                    log_record_is_excluded(selectors, attributes), excluded,
-                )
-
-        annotation_keys = {
-            entry["key"]
-            for entry in config["processors"]["k8sattributes"]["extract"]["annotations"]
-        }
-        self.assertEqual(annotation_keys, {
-            "telemetry.velotime.io/collector",
-            "telemetry.velotime.io/otlp-logs",
-        })
-        missing_metadata_statements = config["processors"]["transform/log-metadata"][
-            "log_statements"
-        ][0]["statements"]
-        self.assertTrue(any(
-            "telemetry.velotime.io/k8s-metadata-missing" in statement
-            and 'resource.attributes["k8s.pod.name"] == nil' in statement
-            for statement in missing_metadata_statements
-        ))
+        self.assertEqual(set(config["receivers"]), {"kubeletstats", "hostmetrics"})
+        self.assertNotIn("logs", config["service"]["pipelines"])
 
     def test_node_collector_mounts_host_data_read_only_and_uses_minimal_rbac(self):
         collector = next(
@@ -995,7 +930,7 @@ class StandaloneCollectorTests:
             volume["name"]: volume["hostPath"]["path"]
             for volume in collector["spec"]["volumes"]
         }
-        self.assertEqual(volumes, {"pod-logs": "/var/log/pods", "host-root": "/"})
+        self.assertEqual(volumes, {"host-root": "/"})
         mounts = {
             mount["name"]: mount
             for mount in collector["spec"]["volumeMounts"]
@@ -1066,7 +1001,6 @@ class StandaloneCollectorTests:
     def test_node_and_cluster_collectors_export_metrics_to_existing_gateway(self):
         expected_receivers = {
             "node-telemetry-collector": {
-                "logs": ["filelog"],
                 "metrics": ["kubeletstats", "hostmetrics"],
             },
             "cluster-telemetry-collector": {
@@ -1162,7 +1096,9 @@ class StandaloneCollectorTests:
         for job, component in zip(jobs, ("DATABASE", "CACHE")):
             with self.subTest(component=component):
                 self.assertEqual(job["job_name"], f"velotime-{component.lower()}")
-                self.assertEqual(job["scheme"], "http")
+                self.assertEqual(job["scheme"], "https")
+                # The metrics endpoints present certificates the collector cannot verify.
+                self.assertEqual(job["tls_config"], {"insecure_skip_verify": True})
                 self.assertEqual(job["metrics_path"], "/metrics")
                 self.assertEqual(job["static_configs"], [
                     {"targets": [f"${{env:{component}_HOST}}:9273"]},

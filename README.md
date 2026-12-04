@@ -134,7 +134,7 @@ another Keycloak and collector rollout.
 The production [database collector](clusters/production/database-opentelemetry-collector/)
 adds a separate `database-telemetry` OpenTelemetry collector in
 `velotime-instrumentation`. Every 30 seconds it scrapes
-`http://<database-host>:9273/metrics` and `http://<cache-host>:9273/metrics`,
+`https://<database-host>:9273/metrics` and `https://<cache-host>:9273/metrics`,
 using the existing `velotime-database-host` and `velotime-cache-host` vault
 secrets. Metrics are exported via OTLP to the existing VeloTime telemetry
 collector at `telemetry-collector.velotime-instrumentation.svc.cluster.local:4317`,
@@ -152,8 +152,9 @@ must match the endpoints' metrics credentials, not the database/cache login
 credentials. The `database-metrics` ExternalSecret reads them through the shared
 `azure-keyvault` store into a Kubernetes Secret consumed by the new collector.
 Allow the collector's network access to both endpoints on port 9273.
-HTTP basic auth sends credentials unencrypted; this configuration intentionally
-uses HTTP and requires a trusted network path.
+The scrapes use HTTPS but skip certificate verification
+(`insecure_skip_verify`), so the basic-auth credentials are encrypted in transit
+but the endpoints' identity is not checked; keep the network path trusted.
 
 The database collector has its own root-level Flux Kustomization outside the
 deployment layers. It waits for the services layer (including the existing
@@ -169,7 +170,7 @@ kubectl --context <production-context> -n velotime-instrumentation \
   rollout restart deployment/database-telemetry-collector
 ```
 
-### Production node, cluster, and container logs
+### Production node and cluster metrics
 
 Two independent, production-only root Flux Kustomizations add a node Collector
 DaemonSet and a single-replica cluster-state Collector Deployment. Each waits for
@@ -178,74 +179,35 @@ existing gateway, its external transport, and the database/cache collector are
 unchanged. Development runs none of the standalone database, node, or cluster
 collectors.
 
-The node Collector uses the Kubernetes Collector distribution pinned to `0.162.0`
-(the distribution and component list were verified against the running
-development Collector). It collects kubelet node/pod/container/volume metrics,
-host CPU, disk, filesystem, memory, and network metrics, and stdout/stderr files
-from `/var/log/pods` across namespaces except `velotime`. The cluster Collector
-uses the `k8s_cluster` receiver for cluster-state metrics. Both send OTLP to the
-existing `telemetry-collector.velotime-instrumentation` service. Requests and
-limits are set per Collector. At inspection time, development had two amd64
-nodes with one CPU and about 3.7 GiB allocatable memory each. Recheck node capacity and
-admission policy before rollout.
+Both Collectors use the Kubernetes Collector distribution pinned to `0.162.0`
+and collect metrics only; neither collects container logs.
 
-**Verify the runtime prerequisites and duplicate-log inventory below on the
-production nodes.** The current cluster inspection
-confirmed containerd and the kubelet version, but did not inspect node
-`/var/log/pods` contents, CRI log formatting, file permissions, or host filesystem
-layout. Confirm that these paths and read-only mounts work on every eligible
-node, and that policy permits a root-running but non-privileged agent with
-read-only host mounts. The agent runs as root only to read host log files; it
-drops all Linux capabilities, disables privilege escalation, and has a
-read-only root filesystem. The host root and pod-log directory are mounted
-read-only. Node-level kubelet/host metrics and logs may be incomplete if these
-assumptions do not hold.
+- The **node Collector** uses the `kubeletstats` receiver for kubelet
+  node/pod/container/volume metrics and the `hostmetrics` receiver for host CPU,
+  disk, filesystem, memory, and network metrics. It mounts the host root
+  read-only at `/hostfs` and runs as root only to read it; it drops all Linux
+  capabilities, disables privilege escalation, and has a read-only root
+  filesystem. Its service account may get nodes and `nodes/stats` and get, list,
+  and watch pods.
+- The **cluster Collector** uses the `k8s_cluster` receiver for cluster-state
+  metrics (node conditions, allocatable resources, workload state) and runs as a
+  non-root user.
+
+Both send OTLP to the existing `telemetry-collector.velotime-instrumentation`
+service, which upserts `deployment.environment=production`. Requests and limits
+are set per Collector (256 MiB request, 512 MiB limit).
 
 The kubeletstats receiver authenticates with its service-account token but skips
-server certificate verification because the kubelet uses a private CA. TLS
-encryption without identity verification still permits kubelet impersonation,
-credential exposure, and metric tampering. The Collector-to-gateway connection
-also uses the existing plaintext OTLP transport; the gateway currently forwards
-to its existing external endpoint without transport changes. This exposes
-cluster-wide log contents and metrics to network observation and modification.
-Confirm the destination and network path are trusted before enabling log export.
+server certificate verification because the kubelet uses a private CA (UpCloud
+kubelet certificates also have no IP SANs; metrics-server skips the same check).
+TLS without identity verification still permits kubelet impersonation and metric
+tampering. The Collector-to-gateway connection uses the existing plaintext OTLP
+transport inside the cluster.
 
-Filelog starts at the end of files when first discovered and keeps no persistent
-checkpoints. A Collector restart can skip log records; bounded in-memory export
-queues can also lose data during prolonged backend failure or saturation.
-Delivery is not exactly once, and retries can result in duplicates. Collected
-log bodies are not redacted: arbitrary application logs can contain credentials,
-personal data, or other secrets, and metadata exclusions are not a redaction or
-security boundary.
-
-The node Collector always excludes files for its own and the cluster Collector's
-generated pods. Other OTLP-log exclusions require an explicit pod-template
-annotation:
-
-```yaml
-telemetry.velotime.io/otlp-logs: "true"
-```
-
-Add it only after confirming that the workload actually emits the same log
-events over OTLP and verifying the pod annotation is visible to the Collector.
-The current development pod inspection found .NET auto-instrumentation on some
-workloads, but did not establish that they emit OTLP logs. The `velotime`
-namespace is excluded wholesale; workloads in other namespaces are not
-pre-excluded.
-Missing Kubernetes metadata is marked on the log resource and does not trigger a
-workload exclusion, so duplicates may pass until the metadata or inventory is
-corrected. Recheck this inventory whenever workload logging changes.
-
-Verify the on-node log paths and permissions, confirm
-service-account authorization to kubelet `/stats/summary` and the Kubernetes API,
-and verify the node-to-gateway and gateway-to-backend network paths. After
-reconciliation, check that the DaemonSet is ready on every eligible node and the
-cluster Collector has exactly one ready replica; inspect receiver/exporter error
-and dropped-record metrics, confirm expected node/cluster metrics and workload
-metadata, and check included/excluded test workloads. Observe resource use,
-backend delivery, restart loss, queue saturation, and unchanged application
-traces/database metrics before expanding use. No live Collector rollout or
-end-to-end backend validation was performed for this change.
+After reconciliation, check that the DaemonSet is ready on every node and the
+cluster Collector has exactly one ready replica, inspect receiver/exporter error
+and dropped-record metrics, and confirm node and cluster metrics arrive at the
+monitoring destination. Offline layout tests do not verify delivery.
 
 To roll back, revert or remove the two standalone entries from the production
 root Kustomization and let Flux prune their Collector resources and RBAC. Do not
