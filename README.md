@@ -129,9 +129,9 @@ at the monitoring destination. Offline rendering does not verify delivery.
 To roll back, revert the development overlay changes and reconcile; allow for
 another Keycloak and collector rollout.
 
-### Development database and cache metrics
+### Production database and cache metrics
 
-The development [database collector](clusters/development/database-opentelemetry-collector/)
+The production [database collector](clusters/production/database-opentelemetry-collector/)
 adds a separate `database-telemetry` OpenTelemetry collector in
 `velotime-instrumentation`. Every 30 seconds it scrapes
 `http://<database-host>:9273/metrics` and `http://<cache-host>:9273/metrics`,
@@ -141,8 +141,8 @@ collector at `telemetry-collector.velotime-instrumentation.svc.cluster.local:431
 which forwards them to its configured destination. Its logs, metrics, and traces
 pipelines are unchanged.
 
-Before reconciling development, an operator must configure the metrics endpoints
-and provision these secrets in the development Azure Key Vault:
+Before reconciling production, an operator must configure the metrics endpoints
+and provision these secrets in the production Azure Key Vault:
 
 - `database-metrics-user` and `database-metrics-password`: database metrics basic auth.
 - `cache-metrics-user` and `cache-metrics-password`: cache metrics basic auth.
@@ -165,23 +165,18 @@ After rotating credentials or changing hostnames, wait for the ExternalSecret to
 refresh (up to one hour), then restart the collector to reload its environment:
 
 ```sh
-kubectl --context <development-context> -n velotime-instrumentation \
+kubectl --context <production-context> -n velotime-instrumentation \
   rollout restart deployment/database-telemetry-collector
 ```
 
-### Development node, cluster, and container logs
+### Production node, cluster, and container logs
 
-Two independent, development-only root Flux Kustomizations add a node Collector
+Two independent, production-only root Flux Kustomizations add a node Collector
 DaemonSet and a single-replica cluster-state Collector Deployment. Each waits for
 the services layer, checks its generated workload, and has no dependants. The
-existing gateway, its external transport, production configuration, and the
-database/cache collector are unchanged.
-
-Both new root Kustomizations are committed with `spec.suspend: true`, so Flux
-will not create either Collector or its RBAC until the development log paths,
-permissions, and duplicate-log inventory have been verified. After completing
-the prerequisites below, set `suspend: false` for each Kustomization to begin
-the development rollout.
+existing gateway, its external transport, and the database/cache collector are
+unchanged. Development runs none of the standalone database, node, or cluster
+collectors.
 
 The node Collector uses the Kubernetes Collector distribution pinned to `0.162.0`
 (the distribution and component list were verified against the running
@@ -194,8 +189,8 @@ limits are set per Collector. At inspection time, development had two amd64
 nodes with one CPU and about 3.7 GiB allocatable memory each. Recheck node capacity and
 admission policy before rollout.
 
-**Do not enable the development Flux components until the runtime prerequisites
-and duplicate-log inventory below are verified.** The current cluster inspection
+**Verify the runtime prerequisites and duplicate-log inventory below on the
+production nodes.** The current cluster inspection
 confirmed containerd and the kubelet version, but did not inspect node
 `/var/log/pods` contents, CRI log formatting, file permissions, or host filesystem
 layout. Confirm that these paths and read-only mounts work on every eligible
@@ -241,7 +236,7 @@ Missing Kubernetes metadata is marked on the log resource and does not trigger a
 workload exclusion, so duplicates may pass until the metadata or inventory is
 corrected. Recheck this inventory whenever workload logging changes.
 
-Before enabling Flux, verify the on-node log paths and permissions, confirm
+Verify the on-node log paths and permissions, confirm
 service-account authorization to kubelet `/stats/summary` and the Kubernetes API,
 and verify the node-to-gateway and gateway-to-backend network paths. After
 reconciliation, check that the DaemonSet is ready on every eligible node and the
@@ -252,7 +247,7 @@ backend delivery, restart loss, queue saturation, and unchanged application
 traces/database metrics before expanding use. No live Collector rollout or
 end-to-end backend validation was performed for this change.
 
-To roll back, revert or remove the two standalone entries from the development
+To roll back, revert or remove the two standalone entries from the production
 root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
@@ -375,7 +370,7 @@ Reusable Flux definitions and resource bases are separated from cluster configur
 
 | Layer | Shared configuration | Responsibility |
 | --- | --- | --- |
-| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator |
+| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator, KEDA, metrics-server |
 | Services | [`services/`](services/) | Telemetry collector, Keycloak database grants/bootstrap credential, Keycloak instance/route |
 | Applications | [`applications/`](applications/) | Velotime realm/client credentials, admin/social-login bootstrap and clients, all Velotime workloads |
 
@@ -385,7 +380,8 @@ Local components have their own `kustomization.yaml`, manifests, and reusable
 patches. Upstream components retain their upstream GitRepository paths.
 
 The [development root](clusters/development/kustomization.yaml) includes its
-FluxInstance, three layer Flux Kustomizations, and standalone database,
+FluxInstance and three layer Flux Kustomizations. The
+[production root](clusters/production/kustomization.yaml) adds standalone database,
 node-telemetry, and cluster-telemetry Kustomizations:
 
 ```text
@@ -518,6 +514,11 @@ clusters, plus production-only checks. The differences:
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment=production` on every signal, and the node, cluster and database collectors export
   through it.
+- **Metrics API.** The shared infrastructure layer installs
+  [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for
+  `kubectl top` and CPU/memory autoscaling. UpCloud Managed Kubernetes does not ship one, and its kubelet serving
+  certificates have no IP SANs, so it runs with `--kubelet-insecure-tls`. Development deletes it in its
+  infrastructure overlay.
 - **Platform.** No CPU trims for KEDA, Keycloak operator or OpenTelemetry operator. The Cilium values are copied
   from development: compare them with the production cluster's preinstalled release
   (`helm -n kube-system get values cilium`) before the first reconcile.
@@ -599,22 +600,6 @@ cluster context, following the same resource-move procedure above:
 Fresh installations can use the final layout directly. Offline layout tests
 verify ownership and dependencies, not safe live inventory transfer or database
 connectivity.
-
-### Development WebUI Autoscaling
-
-The [development Velotime overlay](clusters/development/applications/velotime/)
-scales the WebUI between two and four replicas at 90% of its container memory
-request (currently 256 MiB). The cluster must provide the Kubernetes resource
-metrics API, such as through metrics-server. The HelmRelease post-renderer
-removes the chart's fixed WebUI replica count so that the HPA can manage it;
-other workloads retain their chart-defined replica counts. When changing the
-chart, verify that the WebUI Deployment and container names and memory request
-still match the autoscaler and that the post-render patch still applies.
-
-Removing the existing Helm-managed replica field may temporarily reset the
-Deployment to one replica during the first upgrade, before the HPA reconciles.
-Check the HPA's metrics and conditions and the Deployment's replica count after
-deployment; offline rendering does not verify the metrics API or live scaling.
 
 ### Development Keycloak Realm And Clients
 
