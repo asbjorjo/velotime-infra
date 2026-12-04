@@ -584,6 +584,27 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(processor=processor):
                 self.assertEqual(values[processor]["replay"], {"enabled": False})
 
+    def test_development_installs_charts_from_the_develop_branch(self):
+        # The base pins the published charts (production); development overrides them with VeloTimer's develop branch.
+        source = next(
+            resource for resource in self.workloads["velotime-namespace"]
+            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
+        )
+        self.assertEqual(source["spec"]["ref"], {"branch": "develop"})
+        for component in ("velotime", "velotime-migration"):
+            with self.subTest(component=component):
+                self.assertFalse([
+                    resource for resource in self.workloads[component] if resource["kind"] == "OCIRepository"
+                ])
+                release = next(
+                    resource for resource in self.workloads[component] if resource["kind"] == "HelmRelease"
+                )
+                self.assertNotIn("chartRef", release["spec"])
+                self.assertEqual(release["spec"]["chart"]["spec"]["chart"], f"./charts/{component}")
+                self.assertEqual(release["spec"]["chart"]["spec"]["sourceRef"], {
+                    "kind": "GitRepository", "name": "velotime", "namespace": "flux-system",
+                })
+
     def test_development_runs_no_keda(self):
         self.assertNotIn("keda", self.components)
         self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
@@ -1185,6 +1206,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
     test_development_runs_no_keda = None
+    test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
 
@@ -1271,6 +1293,32 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
             store["spec"]["provider"]["azurekv"]["vaultUrl"],
             "https://velotime-production.vault.azure.net",
         )
+
+    def test_production_redirects_v1_info_screens_to_basic_displays(self):
+        route = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HTTPRoute"
+            and resource["metadata"]["name"] == "legacy-info-screen-redirects"
+        )
+        # veloti.me still serves v1: external-dns would move it here if a route named it.
+        self.assertEqual(route["spec"]["hostnames"], [self.WEBUI_HOST])
+        self.assertEqual(
+            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+        )
+        targets = {}
+        for rule in route["spec"]["rules"]:
+            (redirect,) = rule["filters"]
+            self.assertEqual(redirect["type"], "RequestRedirect")
+            self.assertEqual(redirect["requestRedirect"]["statusCode"], 302)
+            path = redirect["requestRedirect"]["path"]
+            self.assertEqual(path["type"], "ReplaceFullPath")
+            for match in rule["matches"]:
+                self.assertEqual(match["path"]["type"], "PathPrefix")
+                targets[match["path"]["value"]] = path["replaceFullPath"]
+        self.assertEqual(targets["/InfoScreen/Records"], "/display/rekorder/basic")
+        self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/display/200/basic")
+        self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/display/runde/basic")
+        self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/display/200/basic")
 
     def test_production_realm_redirects_and_audience(self):
         realm = next(

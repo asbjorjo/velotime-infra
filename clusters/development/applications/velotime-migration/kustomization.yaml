@@ -4,3 +4,8 @@ resources:
   - ../../../../applications/velotime-migration
 patches:
   - path: helmrelease-patch.yaml
+  - path: chart-source-patch.yaml
+    target:
+      kind: HelmRelease
+      name: velotime-migration
+  - path: ocirepository-delete-patch.yaml

@@ -1,8 +1,0 @@
-# Production installs the VeloTime charts from GHCR (applications/velotime*/ocirepository.yaml), so it needs no
-# git source for the VeloTimer repository.
-$patch: delete
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: GitRepository
-metadata:
-  name: velotime
-  namespace: flux-system

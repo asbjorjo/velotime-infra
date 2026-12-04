@@ -484,19 +484,27 @@ clusters, plus production-only checks. The differences:
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
   Terraform does not write, such as the Service Bus connection strings.
-- **Release.** Production installs the published VeloTime charts from GHCR, not the chart in the VeloTimer git
-  repository: `OCIRepository` sources `velotime-chart` and `velotime-migration-chart` (in
-  `clusters/production/applications/velotime*/ocirepository.yaml`) pinned to a stable release tag, and the
-  HelmReleases use `chartRef`. The chart version is the release version and the chart names that release's images,
-  so there is no `global.image.tag` override. Promote a release with a PR that moves both tags together. List the
-  migrations and topology changes between the two releases in the PR and say whether it is a maintenance release.
-  The chart packages must be public in GHCR (like the images), or the sources need a pull secret.
+- **Release.** The shared `applications/velotime` and `applications/velotime-migration` bases install the published
+  VeloTime charts from GHCR: `OCIRepository` sources `velotime-chart` and `velotime-migration-chart` (each base's
+  `ocirepository.yaml`) pinned to a stable release tag, and the HelmReleases use `chartRef`. Production takes them as
+  they are. The chart version is the release version and the chart names that release's images, so there is no
+  `global.image.tag` override. Promote a release with a PR that moves both tags together. List the migrations and
+  topology changes between the two releases in the PR and say whether it is a maintenance release. The chart
+  packages must be public in GHCR (like the images), or the sources need a pull secret. Development overrides this
+  in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmReleases patched back to
+  `./charts/velotime*` from it, and the OCIRepositories deleted.
 - **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
   run 1, and the replay lanes scale 0 to 2 with KEDA. (Development runs no replay lane: its topology override
   sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
   `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
   migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
+- **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
+  to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/display/rekorder/basic`, and
+  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/display/200/basic` and `/display/runde/basic`. Gateway
+  API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
+  exist. The route names only `production.veloti.me`; add `veloti.me` to it at the v1 cut-over, together with the
+  WebUI host, since external-dns publishes every route hostname.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment=production` on every signal, and the node, cluster and database collectors export
