@@ -9,15 +9,10 @@ spec:
   targetNamespace: velotime
   storageNamespace: velotime
   timeout: 10m
-  chart:
-    spec:
-      chart: ./charts/velotime-migration
-      sourceRef:
-        kind: GitRepository
-        name: velotime
-        namespace: flux-system
-      interval: 1h
-      reconcileStrategy: "Revision"
+  chartRef:
+    kind: OCIRepository
+    name: velotime-migration-chart
+    namespace: flux-system
   install:
     remediation:
       retries: 3

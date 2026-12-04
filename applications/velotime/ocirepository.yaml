@@ -1,0 +1,17 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: velotime-chart
+  namespace: flux-system
+spec:
+  interval: 1h
+  # The published chart at a stable VeloTime release. The chart version is the release version and the chart names
+  # that release's images. Promote a release with a pull request that moves this tag and the one in
+  # applications/velotime-migration/ocirepository.yaml together (VeloTimer docs/ci-plan.md). Clusters that follow a
+  # VeloTimer branch replace this source with a GitRepository in their overlay.
+  url: oci://ghcr.io/asbjorjo/charts/velotime
+  ref:
+    tag: 2.1.0
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy

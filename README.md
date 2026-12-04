@@ -484,11 +484,15 @@ clusters, plus production-only checks. The differences:
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
   Terraform does not write, such as the Service Bus connection strings.
-- **Release.** The `velotime` GitRepository is pinned with `ref.tag`. Promote a release with a PR that moves the
-  tag in `applications/velotime-namespace/gitrepository-patch.yaml` and `global.image.tag` in both
-  `applications/velotime` and `applications/velotime-migration` (the publish workflow commits the chart image tag
-  after the version tag, so the chart at a tag still names the previous images). List the migrations and topology
-  changes between the two tags in the PR and say whether it is a maintenance release.
+- **Release.** The shared `applications/velotime` and `applications/velotime-migration` bases install the published
+  VeloTime charts from GHCR: `OCIRepository` sources `velotime-chart` and `velotime-migration-chart` (each base's
+  `ocirepository.yaml`) pinned to a stable release tag, and the HelmReleases use `chartRef`. Production takes them as
+  they are. The chart version is the release version and the chart names that release's images, so there is no
+  `global.image.tag` override. Promote a release with a PR that moves both tags together. List the migrations and
+  topology changes between the two releases in the PR and say whether it is a maintenance release. The chart
+  packages must be public in GHCR (like the images), or the sources need a pull secret. Development overrides this
+  in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmReleases patched back to
+  `./charts/velotime*` from it, and the OCIRepositories deleted.
 - **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
   run 1, and the replay lanes scale 0 to 2 with KEDA. (Development runs no replay lane: its topology override
   sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no

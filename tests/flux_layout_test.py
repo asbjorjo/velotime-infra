@@ -584,6 +584,27 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(processor=processor):
                 self.assertEqual(values[processor]["replay"], {"enabled": False})
 
+    def test_development_installs_charts_from_the_develop_branch(self):
+        # The base pins the published charts (production); development overrides them with VeloTimer's develop branch.
+        source = next(
+            resource for resource in self.workloads["velotime-namespace"]
+            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
+        )
+        self.assertEqual(source["spec"]["ref"], {"branch": "develop"})
+        for component in ("velotime", "velotime-migration"):
+            with self.subTest(component=component):
+                self.assertFalse([
+                    resource for resource in self.workloads[component] if resource["kind"] == "OCIRepository"
+                ])
+                release = next(
+                    resource for resource in self.workloads[component] if resource["kind"] == "HelmRelease"
+                )
+                self.assertNotIn("chartRef", release["spec"])
+                self.assertEqual(release["spec"]["chart"]["spec"]["chart"], f"./charts/{component}")
+                self.assertEqual(release["spec"]["chart"]["spec"]["sourceRef"], {
+                    "kind": "GitRepository", "name": "velotime", "namespace": "flux-system",
+                })
+
     def test_development_runs_no_keda(self):
         self.assertNotIn("keda", self.components)
         self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
@@ -1185,6 +1206,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
     test_development_runs_no_keda = None
+    test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
 
@@ -1210,21 +1232,38 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
         self.assertEqual(instance["spec"]["sync"]["ref"], "refs/heads/main")
 
     def test_production_is_pinned_to_one_release(self):
-        source = next(
+        # Production installs the published charts from GHCR, both at the same stable release; the chart version
+        # is the release version and the chart names that release's images.
+        self.assertFalse([
             resource for resource in self.workloads["velotime-namespace"]
-            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
-        )
-        self.assertNotIn("branch", source["spec"]["ref"])
-        self.assertNotIn("semver", source["spec"]["ref"])
-        tag = source["spec"]["ref"]["tag"]
-        self.assertRegex(tag, r"^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")
-        self.assertEqual(source["spec"]["interval"], "1h")
-        # The chart at a tag names the previous images, so every release sets the image tag itself.
+            if resource["kind"] == "GitRepository"
+        ])
+        tags = set()
         for component in ("velotime", "velotime-migration"):
             with self.subTest(component=component):
-                self.assertEqual(
-                    self.release(component)["spec"]["values"]["global"]["image"]["tag"], tag[1:],
+                source = next(
+                    resource for resource in self.workloads[component]
+                    if resource["kind"] == "OCIRepository"
                 )
+                self.assertEqual(source["apiVersion"], "source.toolkit.fluxcd.io/v1")
+                self.assertEqual(source["spec"]["url"], f"oci://ghcr.io/asbjorjo/charts/{component}")
+                self.assertEqual(set(source["spec"]["ref"]), {"tag"})
+                self.assertRegex(source["spec"]["ref"]["tag"], r"^\d+\.\d+\.\d+$")
+                self.assertEqual(source["spec"]["interval"], "1h")
+                self.assertEqual(
+                    source["spec"]["layerSelector"]["mediaType"],
+                    "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+                )
+                tags.add(source["spec"]["ref"]["tag"])
+                release = self.release(component)
+                self.assertNotIn("chart", release["spec"])
+                self.assertEqual(release["spec"]["chartRef"], {
+                    "kind": "OCIRepository",
+                    "name": source["metadata"]["name"],
+                    "namespace": source["metadata"]["namespace"],
+                })
+                self.assertNotIn("tag", release["spec"]["values"]["global"].get("image", {}))
+        self.assertEqual(len(tags), 1)
 
     def test_production_hosts_and_certificate(self):
         certificate = next(
