@@ -10,9 +10,7 @@ spec:
   timeout: 30m
   values:
     global:
-      # Keep in step with the GitRepository tag (applications/velotime-namespace).
-      image:
-        tag: 2.1.0-alpha.149
+      # No image tag: the chart from ocirepository.yaml names its own release's images.
       oidcAudience: https://production.veloti.me
       oidcAuthority: https://auth.veloti.me/
     # Every HTTP service runs 2 replicas, so rollouts and node drains always leave one ready (VeloTimer production

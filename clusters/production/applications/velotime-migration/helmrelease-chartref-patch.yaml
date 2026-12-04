@@ -1,0 +1,9 @@
+# Production installs the published chart from GHCR (ocirepository.yaml), not the chart in the git repository.
+- op: remove
+  path: /spec/chart
+- op: add
+  path: /spec/chartRef
+  value:
+    kind: OCIRepository
+    name: velotime-migration-chart
+    namespace: flux-system

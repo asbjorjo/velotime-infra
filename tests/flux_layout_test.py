@@ -1210,21 +1210,38 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
         self.assertEqual(instance["spec"]["sync"]["ref"], "refs/heads/main")
 
     def test_production_is_pinned_to_one_release(self):
-        source = next(
+        # Production installs the published charts from GHCR, both at the same stable release; the chart version
+        # is the release version and the chart names that release's images.
+        self.assertFalse([
             resource for resource in self.workloads["velotime-namespace"]
-            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
-        )
-        self.assertNotIn("branch", source["spec"]["ref"])
-        self.assertNotIn("semver", source["spec"]["ref"])
-        tag = source["spec"]["ref"]["tag"]
-        self.assertRegex(tag, r"^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")
-        self.assertEqual(source["spec"]["interval"], "1h")
-        # The chart at a tag names the previous images, so every release sets the image tag itself.
+            if resource["kind"] == "GitRepository"
+        ])
+        tags = set()
         for component in ("velotime", "velotime-migration"):
             with self.subTest(component=component):
-                self.assertEqual(
-                    self.release(component)["spec"]["values"]["global"]["image"]["tag"], tag[1:],
+                source = next(
+                    resource for resource in self.workloads[component]
+                    if resource["kind"] == "OCIRepository"
                 )
+                self.assertEqual(source["apiVersion"], "source.toolkit.fluxcd.io/v1")
+                self.assertEqual(source["spec"]["url"], f"oci://ghcr.io/asbjorjo/charts/{component}")
+                self.assertEqual(set(source["spec"]["ref"]), {"tag"})
+                self.assertRegex(source["spec"]["ref"]["tag"], r"^\d+\.\d+\.\d+$")
+                self.assertEqual(source["spec"]["interval"], "1h")
+                self.assertEqual(
+                    source["spec"]["layerSelector"]["mediaType"],
+                    "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+                )
+                tags.add(source["spec"]["ref"]["tag"])
+                release = self.release(component)
+                self.assertNotIn("chart", release["spec"])
+                self.assertEqual(release["spec"]["chartRef"], {
+                    "kind": "OCIRepository",
+                    "name": source["metadata"]["name"],
+                    "namespace": source["metadata"]["namespace"],
+                })
+                self.assertNotIn("tag", release["spec"]["values"]["global"].get("image", {}))
+        self.assertEqual(len(tags), 1)
 
     def test_production_hosts_and_certificate(self):
         certificate = next(
