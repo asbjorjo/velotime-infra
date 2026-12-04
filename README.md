@@ -495,6 +495,12 @@ clusters, plus production-only checks. The differences:
   `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
   migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
+- **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
+  to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/display/rekorder/basic`, and
+  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/display/200/basic` and `/display/runde/basic`. Gateway
+  API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
+  exist. The route names only `production.veloti.me`; add `veloti.me` to it at the v1 cut-over, together with the
+  WebUI host, since external-dns publishes every route hostname.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment=production` on every signal, and the node, cluster and database collectors export
