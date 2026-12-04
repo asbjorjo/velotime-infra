@@ -4,3 +4,9 @@ resources:
   - ../../../../infrastructure/cert-manager-issuer
 patches:
   - path: clusterissuer-patch.yaml
+  - path: clusterissuer-dns01-patch.yaml
+    target:
+      group: cert-manager.io
+      version: v1
+      kind: ClusterIssuer
+      name: letsencrypt-prod
