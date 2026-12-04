@@ -7,6 +7,7 @@
     selector:
       dnsNames:
         - veloti.me
+        - www.veloti.me
     dns01:
       azureDNS:
         environment: AzurePublicCloud
