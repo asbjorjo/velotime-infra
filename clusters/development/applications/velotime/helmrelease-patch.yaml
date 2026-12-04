@@ -15,7 +15,7 @@ spec:
       resources:
         requests:
           cpu: 5m
-      replicaCount: 2
+      replicaCount: 1
       # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
       # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
       # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
@@ -34,14 +34,14 @@ spec:
       resources:
         requests:
           cpu: 5m
-      replicaCount: 2
+      replicaCount: 1
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
       resources:
         requests:
           cpu: 5m
-      replicaCount: 2
+      replicaCount: 1
       # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
       # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
       openApi:
@@ -93,7 +93,7 @@ spec:
         requests:
           cpu: 5m
     webui:
-      replicaCount: 2
+      replicaCount: 1
       resources:
         requests:
           cpu: 5m
