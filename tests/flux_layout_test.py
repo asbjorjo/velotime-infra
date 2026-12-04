@@ -1,5 +1,3 @@
-import fnmatch
-import re
 import subprocess
 import tempfile
 import unittest
@@ -31,23 +29,12 @@ def identity(resource):
     )
 
 
-def log_record_is_excluded(expressions, resource_attributes):
-    for expression in expressions:
-        match = re.fullmatch(
-            r'resource\.attributes\["([^"]+)"\] == "([^"]+)"',
-            expression,
-        )
-        if match is None:
-            raise AssertionError(f"Unsupported log exclusion expression: {expression}")
-        if resource_attributes.get(match.group(1)) == match.group(2):
-            return True
-    return False
-
-
 class FluxLayoutTests(unittest.TestCase):
     CLUSTER = "clusters/development"
     WEBUI_HOST = "development.veloti.me"
     AUTH_HOST = "auth.development.veloti.me"
+    # Development runs no standalone database, node or cluster telemetry collector.
+    STANDALONE_COLLECTORS = ()
 
     @classmethod
     def setUpClass(cls):
@@ -70,24 +57,17 @@ class FluxLayoutTests(unittest.TestCase):
             for name, (_, resource) in cls.components.items()
             if resource["spec"]["sourceRef"]["name"] == "flux-system"
         }
-        cls.database_resources = build(
-            ROOT / cls.gates["database-opentelemetry-collector"]["spec"]["path"],
-        )
-        cls.node_resources = build(
-            ROOT / cls.gates["node-telemetry-collector"]["spec"]["path"],
-        )
-        cls.cluster_resources = build(
-            ROOT / cls.gates["cluster-telemetry-collector"]["spec"]["path"],
-        )
+        cls.collector_resources = {
+            name: build(ROOT / cls.gates[name]["spec"]["path"])
+            for name in cls.STANDALONE_COLLECTORS
+        }
+        cls.database_resources = cls.collector_resources.get("database-opentelemetry-collector", [])
+        cls.node_resources = cls.collector_resources.get("node-telemetry-collector", [])
+        cls.cluster_resources = cls.collector_resources.get("cluster-telemetry-collector", [])
 
     def test_root_manages_instance_layer_gates_and_standalone_collectors(self):
-        self.assertEqual(set(self.gates), {
-            *LAYERS,
-            "database-opentelemetry-collector",
-            "node-telemetry-collector",
-            "cluster-telemetry-collector",
-        })
-        self.assertEqual(len(self.root), 7)
+        self.assertEqual(set(self.gates), {*LAYERS, *self.STANDALONE_COLLECTORS})
+        self.assertEqual(len(self.root), 1 + len(LAYERS) + len(self.STANDALONE_COLLECTORS))
         self.assertEqual(
             [resource["kind"] for resource in self.root].count("FluxInstance"), 1,
         )
@@ -195,9 +175,7 @@ class FluxLayoutTests(unittest.TestCase):
         owners = {}
         workloads = {
             **self.workloads,
-            "database-opentelemetry-collector": self.database_resources,
-            "node-telemetry-collector": self.node_resources,
-            "cluster-telemetry-collector": self.cluster_resources,
+            **self.collector_resources,
         }
         for component, resources in workloads.items():
             for resource in resources:
@@ -605,6 +583,16 @@ class FluxLayoutTests(unittest.TestCase):
                     "kind": "GitRepository", "name": "velotime", "namespace": "flux-system",
                 })
 
+    def test_development_runs_no_metrics_server_or_standalone_collectors(self):
+        self.assertNotIn("metrics-server", self.components)
+        self.assertIn(
+            "metrics-server/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text(),
+        )
+        for name in ("database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector"):
+            with self.subTest(collector=name):
+                self.assertNotIn(name, self.gates)
+                self.assertFalse((ROOT / self.CLUSTER / name).exists())
+
     def test_development_runs_no_keda(self):
         self.assertNotIn("keda", self.components)
         self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
@@ -777,6 +765,73 @@ class FluxLayoutTests(unittest.TestCase):
             "namespace": "velotime-instrumentation",
         }])
 
+    def test_gateway_checks_current_accepted_and_programmed_conditions(self):
+        checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
+        gateway_check = next(check for check in checks if check["kind"] == "Gateway")
+        environment = celpy.Environment()
+        program = environment.program(environment.compile(gateway_check["current"]))
+        for generation in (1, 2):
+            for accepted in ("True", "False", "Unknown"):
+                for programmed in ("True", "False", "Unknown"):
+                    resource = {
+                        "metadata": {"generation": 2},
+                        "status": {"conditions": [
+                            {
+                                "type": "Accepted", "status": accepted,
+                                "observedGeneration": generation,
+                            },
+                            {
+                                "type": "Programmed", "status": programmed,
+                                "observedGeneration": generation,
+                            },
+                        ]},
+                    }
+                    with self.subTest(
+                        generation=generation, accepted=accepted, programmed=programmed,
+                    ):
+                        self.assertEqual(
+                            bool(program.evaluate(dict(json_to_cel(resource)))),
+                            generation == 2 and accepted == programmed == "True",
+                        )
+
+    def test_every_component_source_exists_in_its_layer(self):
+        for layer, resources in self.layers.items():
+            sources = {
+                identity(resource)
+                for resource in resources if resource["kind"] == "GitRepository"
+            }
+            sources.update(
+                identity(resource)
+                for name, workload in self.workloads.items()
+                if self.components[name][0] == layer
+                for resource in workload if resource["kind"] == "GitRepository"
+            )
+            for name, (owner, resource) in self.components.items():
+                if owner != layer:
+                    continue
+                source = resource["spec"]["sourceRef"]
+                if source["name"] == "flux-system":
+                    continue
+                with self.subTest(component=name):
+                    self.assertIn((
+                        "source.toolkit.fluxcd.io/v1", "GitRepository",
+                        source.get("namespace", resource["metadata"]["namespace"]),
+                        source["name"],
+                    ), sources)
+
+    def test_shared_bases_have_no_development_settings_and_all_build(self):
+        for layer in LAYERS:
+            for path in (ROOT / layer).rglob("*.yaml"):
+                with self.subTest(path=path):
+                    self.assertNotIn("development", path.read_text())
+            for path in (ROOT / layer).rglob("kustomization.yaml"):
+                with self.subTest(path=path.parent):
+                    build(path.parent)
+
+
+class StandaloneCollectorTests:
+    """Checks for the standalone database, node and cluster telemetry collectors, which only production runs."""
+
     def test_database_collector_is_standalone_and_has_no_dependants(self):
         name = "database-opentelemetry-collector"
         kustomizations = list(self.gates.values()) + [
@@ -820,7 +875,7 @@ class FluxLayoutTests(unittest.TestCase):
         for name, (kind, workload, resources) in expected.items():
             spec = self.gates[name]["spec"]
             with self.subTest(component=name):
-                self.assertTrue(spec["suspend"])
+                self.assertNotIn("suspend", spec)
                 self.assertEqual(spec["dependsOn"], [{"name": "services"}])
                 self.assertEqual(
                     spec["path"], f"./{self.CLUSTER}/{name}",
@@ -849,10 +904,9 @@ class FluxLayoutTests(unittest.TestCase):
                         ],
                     )
 
-    def test_node_collector_has_bounded_node_collection_and_explicit_log_selectors(self):
-        resources = self.node_resources
+    def test_node_collector_collects_node_metrics_only(self):
         collector = next(
-            resource for resource in resources
+            resource for resource in self.node_resources
             if resource["kind"] == "OpenTelemetryCollector"
         )
         config = collector["spec"]["config"]
@@ -863,57 +917,8 @@ class FluxLayoutTests(unittest.TestCase):
             if resource["kind"] == "OpenTelemetryCollector"
         ))
         self.assertEqual(collector["spec"]["serviceAccount"], "node-telemetry")
-        filelog = config["receivers"]["filelog"]
-        self.assertEqual(filelog["start_at"], "end")
-        self.assertNotIn("storage", filelog)
-        self.assertNotIn("file_storage", config.get("extensions", {}))
-        self.assertEqual(filelog["include"], ["/var/log/pods/*/*/*.log"])
-        self.assertEqual(len(filelog["exclude"]), 3)
-        for pod_name in (
-            "node-telemetry-collector-abc123",
-            "cluster-telemetry-collector-abc123",
-        ):
-            path = f"/var/log/pods/velotime-instrumentation_{pod_name}_uid/collector/0.log"
-            self.assertTrue(any(
-                fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-            ))
-        for namespace, excluded in (("velotime", True), ("default", False)):
-            path = f"/var/log/pods/{namespace}_example-abc123_uid/app/0.log"
-            with self.subTest(namespace=namespace):
-                self.assertEqual(any(
-                    fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-                ), excluded)
-
-        selectors = config["processors"]["filter/logs"]["logs"]["log_record"]
-        expected = (
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "node-agent"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "cluster-state"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/otlp-logs": "true"}, True),
-            ({"k8s.namespace.name": "default"}, False),
-            ({}, False),
-        )
-        for attributes, excluded in expected:
-            with self.subTest(attributes=attributes):
-                self.assertEqual(
-                    log_record_is_excluded(selectors, attributes), excluded,
-                )
-
-        annotation_keys = {
-            entry["key"]
-            for entry in config["processors"]["k8sattributes"]["extract"]["annotations"]
-        }
-        self.assertEqual(annotation_keys, {
-            "telemetry.velotime.io/collector",
-            "telemetry.velotime.io/otlp-logs",
-        })
-        missing_metadata_statements = config["processors"]["transform/log-metadata"][
-            "log_statements"
-        ][0]["statements"]
-        self.assertTrue(any(
-            "telemetry.velotime.io/k8s-metadata-missing" in statement
-            and 'resource.attributes["k8s.pod.name"] == nil' in statement
-            for statement in missing_metadata_statements
-        ))
+        self.assertEqual(set(config["receivers"]), {"kubeletstats", "hostmetrics"})
+        self.assertNotIn("logs", config["service"]["pipelines"])
 
     def test_node_collector_mounts_host_data_read_only_and_uses_minimal_rbac(self):
         collector = next(
@@ -925,7 +930,7 @@ class FluxLayoutTests(unittest.TestCase):
             volume["name"]: volume["hostPath"]["path"]
             for volume in collector["spec"]["volumes"]
         }
-        self.assertEqual(volumes, {"pod-logs": "/var/log/pods", "host-root": "/"})
+        self.assertEqual(volumes, {"host-root": "/"})
         mounts = {
             mount["name"]: mount
             for mount in collector["spec"]["volumeMounts"]
@@ -996,7 +1001,6 @@ class FluxLayoutTests(unittest.TestCase):
     def test_node_and_cluster_collectors_export_metrics_to_existing_gateway(self):
         expected_receivers = {
             "node-telemetry-collector": {
-                "logs": ["filelog"],
                 "metrics": ["kubeletstats", "hostmetrics"],
             },
             "cluster-telemetry-collector": {
@@ -1092,7 +1096,9 @@ class FluxLayoutTests(unittest.TestCase):
         for job, component in zip(jobs, ("DATABASE", "CACHE")):
             with self.subTest(component=component):
                 self.assertEqual(job["job_name"], f"velotime-{component.lower()}")
-                self.assertEqual(job["scheme"], "http")
+                self.assertEqual(job["scheme"], "https")
+                # The metrics endpoints present certificates the collector cannot verify.
+                self.assertEqual(job["tls_config"], {"insecure_skip_verify": True})
                 self.assertEqual(job["metrics_path"], "/metrics")
                 self.assertEqual(job["static_configs"], [
                     {"targets": [f"${{env:{component}_HOST}}:9273"]},
@@ -1124,71 +1130,8 @@ class FluxLayoutTests(unittest.TestCase):
             {"logs", "metrics", "traces"},
         )
 
-    def test_gateway_checks_current_accepted_and_programmed_conditions(self):
-        checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
-        gateway_check = next(check for check in checks if check["kind"] == "Gateway")
-        environment = celpy.Environment()
-        program = environment.program(environment.compile(gateway_check["current"]))
-        for generation in (1, 2):
-            for accepted in ("True", "False", "Unknown"):
-                for programmed in ("True", "False", "Unknown"):
-                    resource = {
-                        "metadata": {"generation": 2},
-                        "status": {"conditions": [
-                            {
-                                "type": "Accepted", "status": accepted,
-                                "observedGeneration": generation,
-                            },
-                            {
-                                "type": "Programmed", "status": programmed,
-                                "observedGeneration": generation,
-                            },
-                        ]},
-                    }
-                    with self.subTest(
-                        generation=generation, accepted=accepted, programmed=programmed,
-                    ):
-                        self.assertEqual(
-                            bool(program.evaluate(dict(json_to_cel(resource)))),
-                            generation == 2 and accepted == programmed == "True",
-                        )
 
-    def test_every_component_source_exists_in_its_layer(self):
-        for layer, resources in self.layers.items():
-            sources = {
-                identity(resource)
-                for resource in resources if resource["kind"] == "GitRepository"
-            }
-            sources.update(
-                identity(resource)
-                for name, workload in self.workloads.items()
-                if self.components[name][0] == layer
-                for resource in workload if resource["kind"] == "GitRepository"
-            )
-            for name, (owner, resource) in self.components.items():
-                if owner != layer:
-                    continue
-                source = resource["spec"]["sourceRef"]
-                if source["name"] == "flux-system":
-                    continue
-                with self.subTest(component=name):
-                    self.assertIn((
-                        "source.toolkit.fluxcd.io/v1", "GitRepository",
-                        source.get("namespace", resource["metadata"]["namespace"]),
-                        source["name"],
-                    ), sources)
-
-    def test_shared_bases_have_no_development_settings_and_all_build(self):
-        for layer in LAYERS:
-            for path in (ROOT / layer).rglob("*.yaml"):
-                with self.subTest(path=path):
-                    self.assertNotIn("development", path.read_text())
-            for path in (ROOT / layer).rglob("kustomization.yaml"):
-                with self.subTest(path=path.parent):
-                    build(path.parent)
-
-
-class ProductionFluxLayoutTests(FluxLayoutTests):
+class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     """Runs the shared layout checks against clusters/production, plus its own values.
 
     The development-only checks below are switched off; their production counterparts follow.
@@ -1197,6 +1140,9 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     CLUSTER = "clusters/production"
     WEBUI_HOST = "production.veloti.me"
     AUTH_HOST = "auth.veloti.me"
+    STANDALONE_COLLECTORS = (
+        "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
+    )
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
@@ -1206,6 +1152,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
     test_development_runs_no_keda = None
+    test_development_runs_no_metrics_server_or_standalone_collectors = None
     test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
@@ -1428,6 +1375,16 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
         migration = self.release("velotime-migration")["spec"]["values"]
         self.assertFalse(migration["velotime-agent-legacy"]["enabled"])
         self.assertEqual(migration["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+
+    def test_production_serves_the_metrics_api(self):
+        self.assertEqual(self.components["metrics-server"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["metrics-server"][1]["spec"])
+        release = next(
+            resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(release["spec"]["targetNamespace"], "kube-system")
+        # UpCloud kubelet serving certificates have no IP SANs.
+        self.assertIn("--kubelet-insecure-tls", release["spec"]["values"]["args"])
 
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")

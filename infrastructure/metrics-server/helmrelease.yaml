@@ -1,0 +1,34 @@
+# metrics-server serves the Kubernetes resource metrics API (metrics.k8s.io) behind `kubectl top` and CPU/memory
+# autoscaling. UpCloud Managed Kubernetes does not ship it.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics-server
+  namespace: kube-system
+spec:
+  interval: 1h
+  releaseName: metrics-server
+  targetNamespace: kube-system
+  storageNamespace: kube-system
+  timeout: 5m
+  chart:
+    spec:
+      chart: metrics-server
+      version: "3.14.0"
+      sourceRef:
+        kind: HelmRepository
+        name: metrics-server
+        namespace: flux-system
+      interval: 1h
+  install:
+    remediation:
+      retries: 0
+  upgrade:
+    remediation:
+      retries: 0
+  values:
+    # UpCloud kubelet serving certificates carry no IP SANs, so metrics-server cannot verify them
+    # (https://upcloud.com/docs/guides/install-metrics-server-upcloud-managed-kubernetes/). The connection stays TLS
+    # inside the cluster; only the kubelet certificate check is skipped, as the node collector's kubeletstats does.
+    args:
+      - --kubelet-insecure-tls

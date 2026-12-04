@@ -8,7 +8,6 @@ spec:
   retryInterval: 1m
   path: ./clusters/production/cluster-telemetry-collector
   prune: true
-  suspend: true
   dependsOn:
     - name: services
   healthChecks:

@@ -129,20 +129,20 @@ at the monitoring destination. Offline rendering does not verify delivery.
 To roll back, revert the development overlay changes and reconcile; allow for
 another Keycloak and collector rollout.
 
-### Development database and cache metrics
+### Production database and cache metrics
 
-The development [database collector](clusters/development/database-opentelemetry-collector/)
+The production [database collector](clusters/production/database-opentelemetry-collector/)
 adds a separate `database-telemetry` OpenTelemetry collector in
 `velotime-instrumentation`. Every 30 seconds it scrapes
-`http://<database-host>:9273/metrics` and `http://<cache-host>:9273/metrics`,
+`https://<database-host>:9273/metrics` and `https://<cache-host>:9273/metrics`,
 using the existing `velotime-database-host` and `velotime-cache-host` vault
 secrets. Metrics are exported via OTLP to the existing VeloTime telemetry
 collector at `telemetry-collector.velotime-instrumentation.svc.cluster.local:4317`,
 which forwards them to its configured destination. Its logs, metrics, and traces
 pipelines are unchanged.
 
-Before reconciling development, an operator must configure the metrics endpoints
-and provision these secrets in the development Azure Key Vault:
+Before reconciling production, an operator must configure the metrics endpoints
+and provision these secrets in the production Azure Key Vault:
 
 - `database-metrics-user` and `database-metrics-password`: database metrics basic auth.
 - `cache-metrics-user` and `cache-metrics-password`: cache metrics basic auth.
@@ -152,8 +152,9 @@ must match the endpoints' metrics credentials, not the database/cache login
 credentials. The `database-metrics` ExternalSecret reads them through the shared
 `azure-keyvault` store into a Kubernetes Secret consumed by the new collector.
 Allow the collector's network access to both endpoints on port 9273.
-HTTP basic auth sends credentials unencrypted; this configuration intentionally
-uses HTTP and requires a trusted network path.
+The scrapes use HTTPS but skip certificate verification
+(`insecure_skip_verify`), so the basic-auth credentials are encrypted in transit
+but the endpoints' identity is not checked; keep the network path trusted.
 
 The database collector has its own root-level Flux Kustomization outside the
 deployment layers. It waits for the services layer (including the existing
@@ -165,94 +166,50 @@ After rotating credentials or changing hostnames, wait for the ExternalSecret to
 refresh (up to one hour), then restart the collector to reload its environment:
 
 ```sh
-kubectl --context <development-context> -n velotime-instrumentation \
+kubectl --context <production-context> -n velotime-instrumentation \
   rollout restart deployment/database-telemetry-collector
 ```
 
-### Development node, cluster, and container logs
+### Production node and cluster metrics
 
-Two independent, development-only root Flux Kustomizations add a node Collector
+Two independent, production-only root Flux Kustomizations add a node Collector
 DaemonSet and a single-replica cluster-state Collector Deployment. Each waits for
 the services layer, checks its generated workload, and has no dependants. The
-existing gateway, its external transport, production configuration, and the
-database/cache collector are unchanged.
+existing gateway, its external transport, and the database/cache collector are
+unchanged. Development runs none of the standalone database, node, or cluster
+collectors.
 
-Both new root Kustomizations are committed with `spec.suspend: true`, so Flux
-will not create either Collector or its RBAC until the development log paths,
-permissions, and duplicate-log inventory have been verified. After completing
-the prerequisites below, set `suspend: false` for each Kustomization to begin
-the development rollout.
+Both Collectors use the Kubernetes Collector distribution pinned to `0.162.0`
+and collect metrics only; neither collects container logs.
 
-The node Collector uses the Kubernetes Collector distribution pinned to `0.162.0`
-(the distribution and component list were verified against the running
-development Collector). It collects kubelet node/pod/container/volume metrics,
-host CPU, disk, filesystem, memory, and network metrics, and stdout/stderr files
-from `/var/log/pods` across namespaces except `velotime`. The cluster Collector
-uses the `k8s_cluster` receiver for cluster-state metrics. Both send OTLP to the
-existing `telemetry-collector.velotime-instrumentation` service. Requests and
-limits are set per Collector. At inspection time, development had two amd64
-nodes with one CPU and about 3.7 GiB allocatable memory each. Recheck node capacity and
-admission policy before rollout.
+- The **node Collector** uses the `kubeletstats` receiver for kubelet
+  node/pod/container/volume metrics and the `hostmetrics` receiver for host CPU,
+  disk, filesystem, memory, and network metrics. It mounts the host root
+  read-only at `/hostfs` and runs as root only to read it; it drops all Linux
+  capabilities, disables privilege escalation, and has a read-only root
+  filesystem. Its service account may get nodes and `nodes/stats` and get, list,
+  and watch pods.
+- The **cluster Collector** uses the `k8s_cluster` receiver for cluster-state
+  metrics (node conditions, allocatable resources, workload state) and runs as a
+  non-root user.
 
-**Do not enable the development Flux components until the runtime prerequisites
-and duplicate-log inventory below are verified.** The current cluster inspection
-confirmed containerd and the kubelet version, but did not inspect node
-`/var/log/pods` contents, CRI log formatting, file permissions, or host filesystem
-layout. Confirm that these paths and read-only mounts work on every eligible
-node, and that policy permits a root-running but non-privileged agent with
-read-only host mounts. The agent runs as root only to read host log files; it
-drops all Linux capabilities, disables privilege escalation, and has a
-read-only root filesystem. The host root and pod-log directory are mounted
-read-only. Node-level kubelet/host metrics and logs may be incomplete if these
-assumptions do not hold.
+Both send OTLP to the existing `telemetry-collector.velotime-instrumentation`
+service, which upserts `deployment.environment=production`. Requests and limits
+are set per Collector (256 MiB request, 512 MiB limit).
 
 The kubeletstats receiver authenticates with its service-account token but skips
-server certificate verification because the kubelet uses a private CA. TLS
-encryption without identity verification still permits kubelet impersonation,
-credential exposure, and metric tampering. The Collector-to-gateway connection
-also uses the existing plaintext OTLP transport; the gateway currently forwards
-to its existing external endpoint without transport changes. This exposes
-cluster-wide log contents and metrics to network observation and modification.
-Confirm the destination and network path are trusted before enabling log export.
+server certificate verification because the kubelet uses a private CA (UpCloud
+kubelet certificates also have no IP SANs; metrics-server skips the same check).
+TLS without identity verification still permits kubelet impersonation and metric
+tampering. The Collector-to-gateway connection uses the existing plaintext OTLP
+transport inside the cluster.
 
-Filelog starts at the end of files when first discovered and keeps no persistent
-checkpoints. A Collector restart can skip log records; bounded in-memory export
-queues can also lose data during prolonged backend failure or saturation.
-Delivery is not exactly once, and retries can result in duplicates. Collected
-log bodies are not redacted: arbitrary application logs can contain credentials,
-personal data, or other secrets, and metadata exclusions are not a redaction or
-security boundary.
+After reconciliation, check that the DaemonSet is ready on every node and the
+cluster Collector has exactly one ready replica, inspect receiver/exporter error
+and dropped-record metrics, and confirm node and cluster metrics arrive at the
+monitoring destination. Offline layout tests do not verify delivery.
 
-The node Collector always excludes files for its own and the cluster Collector's
-generated pods. Other OTLP-log exclusions require an explicit pod-template
-annotation:
-
-```yaml
-telemetry.velotime.io/otlp-logs: "true"
-```
-
-Add it only after confirming that the workload actually emits the same log
-events over OTLP and verifying the pod annotation is visible to the Collector.
-The current development pod inspection found .NET auto-instrumentation on some
-workloads, but did not establish that they emit OTLP logs. The `velotime`
-namespace is excluded wholesale; workloads in other namespaces are not
-pre-excluded.
-Missing Kubernetes metadata is marked on the log resource and does not trigger a
-workload exclusion, so duplicates may pass until the metadata or inventory is
-corrected. Recheck this inventory whenever workload logging changes.
-
-Before enabling Flux, verify the on-node log paths and permissions, confirm
-service-account authorization to kubelet `/stats/summary` and the Kubernetes API,
-and verify the node-to-gateway and gateway-to-backend network paths. After
-reconciliation, check that the DaemonSet is ready on every eligible node and the
-cluster Collector has exactly one ready replica; inspect receiver/exporter error
-and dropped-record metrics, confirm expected node/cluster metrics and workload
-metadata, and check included/excluded test workloads. Observe resource use,
-backend delivery, restart loss, queue saturation, and unchanged application
-traces/database metrics before expanding use. No live Collector rollout or
-end-to-end backend validation was performed for this change.
-
-To roll back, revert or remove the two standalone entries from the development
+To roll back, revert or remove the two standalone entries from the production
 root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
@@ -375,7 +332,7 @@ Reusable Flux definitions and resource bases are separated from cluster configur
 
 | Layer | Shared configuration | Responsibility |
 | --- | --- | --- |
-| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator |
+| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator, KEDA, metrics-server |
 | Services | [`services/`](services/) | Telemetry collector, Keycloak database grants/bootstrap credential, Keycloak instance/route |
 | Applications | [`applications/`](applications/) | Velotime realm/client credentials, admin/social-login bootstrap and clients, all Velotime workloads |
 
@@ -385,7 +342,8 @@ Local components have their own `kustomization.yaml`, manifests, and reusable
 patches. Upstream components retain their upstream GitRepository paths.
 
 The [development root](clusters/development/kustomization.yaml) includes its
-FluxInstance, three layer Flux Kustomizations, and standalone database,
+FluxInstance and three layer Flux Kustomizations. The
+[production root](clusters/production/kustomization.yaml) adds standalone database,
 node-telemetry, and cluster-telemetry Kustomizations:
 
 ```text
@@ -518,6 +476,11 @@ clusters, plus production-only checks. The differences:
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment=production` on every signal, and the node, cluster and database collectors export
   through it.
+- **Metrics API.** The shared infrastructure layer installs
+  [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for
+  `kubectl top` and CPU/memory autoscaling. UpCloud Managed Kubernetes does not ship one, and its kubelet serving
+  certificates have no IP SANs, so it runs with `--kubelet-insecure-tls`. Development deletes it in its
+  infrastructure overlay.
 - **Platform.** No CPU trims for KEDA, Keycloak operator or OpenTelemetry operator. The Cilium values are copied
   from development: compare them with the production cluster's preinstalled release
   (`helm -n kube-system get values cilium`) before the first reconcile.
@@ -599,22 +562,6 @@ cluster context, following the same resource-move procedure above:
 Fresh installations can use the final layout directly. Offline layout tests
 verify ownership and dependencies, not safe live inventory transfer or database
 connectivity.
-
-### Development WebUI Autoscaling
-
-The [development Velotime overlay](clusters/development/applications/velotime/)
-scales the WebUI between two and four replicas at 90% of its container memory
-request (currently 256 MiB). The cluster must provide the Kubernetes resource
-metrics API, such as through metrics-server. The HelmRelease post-renderer
-removes the chart's fixed WebUI replica count so that the HPA can manage it;
-other workloads retain their chart-defined replica counts. When changing the
-chart, verify that the WebUI Deployment and container names and memory request
-still match the autoscaler and that the post-render patch still applies.
-
-Removing the existing Helm-managed replica field may temporarily reset the
-Deployment to one replica during the first upgrade, before the HPA reconciles.
-Check the HPA's metrics and conditions and the Deployment's replica count after
-deployment; offline rendering does not verify the metrics API or live scaling.
 
 ### Development Keycloak Realm And Clients
 
