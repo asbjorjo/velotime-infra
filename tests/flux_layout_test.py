@@ -1271,7 +1271,7 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
         )
         self.assertEqual(
             set(certificate["spec"]["dnsNames"]),
-            {"production.veloti.me", "auth.veloti.me", "api.veloti.me"},
+            {"production.veloti.me", "veloti.me", "auth.veloti.me", "api.veloti.me"},
         )
         values = self.release("velotime")["spec"]["values"]
         self.assertEqual(values["webui"]["httpRoute"]["hostnames"], [self.WEBUI_HOST])
@@ -1293,6 +1293,60 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
             store["spec"]["provider"]["azurekv"]["vaultUrl"],
             "https://velotime-production.vault.azure.net",
         )
+
+    def test_production_validates_veloti_me_over_dns01_without_publishing_it(self):
+        # veloti.me is on the certificate ahead of the v1 cut-over, but no route or listener names it, so
+        # external-dns never touches its record. HTTP-01 cannot reach it, so only veloti.me uses DNS-01.
+        issuer = next(
+            resource for resource in self.workloads["cert-manager-issuer"]
+            if resource["kind"] == "ClusterIssuer"
+        )
+        solvers = issuer["spec"]["acme"]["solvers"]
+        self.assertIn("http01", solvers[0])
+        self.assertNotIn("selector", solvers[0])
+        dns01 = [solver for solver in solvers if "dns01" in solver]
+        self.assertEqual(len(dns01), 1)
+        self.assertEqual(dns01[0]["selector"], {"dnsNames": ["veloti.me"]})
+        azure = dns01[0]["dns01"]["azureDNS"]
+        self.assertEqual(azure["hostedZoneName"], "veloti.me")
+        self.assertEqual(
+            azure["clientSecretSecretRef"], {"name": "cert-manager-azure-dns", "key": "client-secret"},
+        )
+        for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
+            self.assertRegex(azure[field], r"^\$\{AZURE_DNS_[A-Z_]+\}$")
+
+        gate = self.components["cert-manager-issuer"][1]["spec"]
+        self.assertIn({"name": "cert-manager-dns01-secrets"}, gate["dependsOn"])
+        self.assertEqual(
+            gate["postBuild"]["substituteFrom"],
+            [{"kind": "Secret", "name": "cert-manager-azure-dns-vars"}],
+        )
+        secrets = {
+            (resource["metadata"]["namespace"], resource["spec"]["target"]["name"]): {
+                entry["secretKey"]: entry["remoteRef"]["key"] for entry in resource["spec"]["data"]
+            }
+            for resource in self.workloads["cert-manager-dns01-secrets"]
+            if resource["kind"] == "ExternalSecret"
+        }
+        self.assertEqual(
+            secrets[("cert-manager", "cert-manager-azure-dns")],
+            {"client-secret": "external-dns-azure-client-secret"},
+        )
+        variables = secrets[("flux-system", "cert-manager-azure-dns-vars")]
+        for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
+            self.assertIn(azure[field][2:-1], variables)
+
+        hostnames = [
+            hostname
+            for resources in self.workloads.values() for resource in resources
+            if resource["kind"] in ("HTTPRoute", "Gateway")
+            for hostname in resource["spec"].get("hostnames", [])
+            + [listener.get("hostname") for listener in resource["spec"].get("listeners", [])]
+        ]
+        self.assertNotIn("veloti.me", hostnames)
+        for resource in self.workloads["velotime"]:
+            if resource["kind"] == "HelmRelease":
+                self.assertNotIn("'veloti.me'", repr(resource["spec"]["values"]))
 
     def test_production_redirects_v1_info_screens_to_basic_displays(self):
         route = next(

@@ -1,0 +1,20 @@
+# veloti.me still points at VeloTimer v1, so HTTP-01 cannot validate it. It gets a DNS-01 solver on the Azure DNS
+# zone instead; every other name keeps the HTTP-01 solver from the base issuer. The ${AZURE_DNS_*} values come from
+# the cert-manager-azure-dns-vars Secret through the cert-manager-issuer Kustomization's postBuild substitution.
+- op: add
+  path: /spec/acme/solvers/-
+  value:
+    selector:
+      dnsNames:
+        - veloti.me
+    dns01:
+      azureDNS:
+        environment: AzurePublicCloud
+        tenantID: ${AZURE_DNS_TENANT_ID}
+        subscriptionID: ${AZURE_DNS_SUBSCRIPTION_ID}
+        resourceGroupName: ${AZURE_DNS_RESOURCE_GROUP}
+        hostedZoneName: veloti.me
+        clientID: ${AZURE_DNS_CLIENT_ID}
+        clientSecretSecretRef:
+          name: cert-manager-azure-dns
+          key: client-secret

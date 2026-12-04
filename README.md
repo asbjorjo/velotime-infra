@@ -481,6 +481,15 @@ clusters, plus production-only checks. The differences:
   Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
   audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
+- **`veloti.me` on the certificate.** The gateway certificate also lists `veloti.me`, so the v1 cut-over needs no
+  certificate change. No route or listener names it, so external-dns leaves its record (still v1) alone. HTTP-01
+  cannot validate a name that points elsewhere, so the production `letsencrypt-prod` issuer adds a DNS-01 Azure DNS
+  solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the external-dns service
+  principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `external-dns-azure-client-secret`
+  into `cert-manager/cert-manager-azure-dns`, and the tenant, subscription, resource group and client ID into
+  `flux-system/cert-manager-azure-dns-vars`, which the `cert-manager-issuer` Kustomization substitutes into the issuer
+  (`postBuild.substituteFrom`; cert-manager takes those as plain fields). cert-manager only writes
+  `_acme-challenge.veloti.me` TXT records.
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
   Terraform does not write, such as the Service Bus connection strings.

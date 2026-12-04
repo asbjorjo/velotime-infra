@@ -13,6 +13,14 @@ metadata:
   namespace: flux-system
 spec:
   path: ./clusters/production/infrastructure/cert-manager-issuer
+  # The veloti.me DNS-01 solver needs the Azure DNS credentials before the issuer is applied.
+  dependsOn:
+    - name: cert-manager
+    - name: cert-manager-dns01-secrets
+  postBuild:
+    substituteFrom:
+      - kind: Secret
+        name: cert-manager-azure-dns-vars
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
