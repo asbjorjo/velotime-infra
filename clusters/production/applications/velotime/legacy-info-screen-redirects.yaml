@@ -1,0 +1,95 @@
+# VeloTimer v1 info screens (Razor Pages /InfoScreen/...) moved to the Displays module's basic (no-JS) screens at
+# /display/{slug}/basic. The v1 routes matched any letter case, while Gateway API path matches are case-sensitive, so
+# each rule lists the spellings screens are known to use. 302, not 301: screens and browsers cache a permanent
+# redirect, and the display slugs may still change.
+# Only production.veloti.me for now: external-dns publishes every HTTPRoute hostname, so adding veloti.me here
+# would take the apex away from v1. Add it together with the WebUI hostname at the v1 cut-over.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: legacy-info-screen-redirects
+  namespace: velotime
+spec:
+  parentRefs:
+    - name: gateway
+      namespace: gateway-system
+  hostnames:
+    - production.veloti.me
+  rules:
+    # Records rotated through /InfoScreen/Records/{track}/{period} (alltime, day, month, season, prevseason).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/Records
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/records
+        - path:
+            type: PathPrefix
+            value: /infoscreen/Records
+        - path:
+            type: PathPrefix
+            value: /infoscreen/records
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /display/rekorder/basic
+            statusCode: 302
+    # Lap times for one statistics item: /InfoScreen/LapTimes/{track}/{label}.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/LapTimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/Laptimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/laptimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /infoscreen/LapTimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /infoscreen/Laptimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /infoscreen/laptimes/sola-arena/200m
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /display/200/basic
+            statusCode: 302
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/LapTimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/Laptimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/laptimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /infoscreen/LapTimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /infoscreen/Laptimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /infoscreen/laptimes/sola-arena/Runde
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /display/runde/basic
+            statusCode: 302

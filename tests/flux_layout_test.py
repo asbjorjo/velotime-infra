@@ -1255,6 +1255,32 @@ class ProductionFluxLayoutTests(FluxLayoutTests):
             "https://velotime-production.vault.azure.net",
         )
 
+    def test_production_redirects_v1_info_screens_to_basic_displays(self):
+        route = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HTTPRoute"
+            and resource["metadata"]["name"] == "legacy-info-screen-redirects"
+        )
+        # veloti.me still serves v1: external-dns would move it here if a route named it.
+        self.assertEqual(route["spec"]["hostnames"], [self.WEBUI_HOST])
+        self.assertEqual(
+            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+        )
+        targets = {}
+        for rule in route["spec"]["rules"]:
+            (redirect,) = rule["filters"]
+            self.assertEqual(redirect["type"], "RequestRedirect")
+            self.assertEqual(redirect["requestRedirect"]["statusCode"], 302)
+            path = redirect["requestRedirect"]["path"]
+            self.assertEqual(path["type"], "ReplaceFullPath")
+            for match in rule["matches"]:
+                self.assertEqual(match["path"]["type"], "PathPrefix")
+                targets[match["path"]["value"]] = path["replaceFullPath"]
+        self.assertEqual(targets["/InfoScreen/Records"], "/display/rekorder/basic")
+        self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/display/200/basic")
+        self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/display/runde/basic")
+        self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/display/200/basic")
+
     def test_production_realm_redirects_and_audience(self):
         realm = next(
             resource for resource in self.workloads["keycloak-realm"]
