@@ -60,12 +60,10 @@ spec:
       replay:
         autoscaling:
           enabled: true
-          maxReplicas: 4
     module-statistics-processor:
       replay:
         autoscaling:
           enabled: true
-          maxReplicas: 4
     webui:
       replicaCount: 2
       resources:
