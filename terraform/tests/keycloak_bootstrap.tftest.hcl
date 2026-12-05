@@ -25,6 +25,8 @@ variables {
   cache_password                   = "test-only-cache-password"
   database_host                    = "database.example.invalid"
   database_port                    = "5432"
+  database_pool_port               = "5433"
+  database_pool_name               = "velotimedb-pool"
   database_admin_database          = "defaultdb"
   database_admin_username          = "admin"
   database_admin_password          = "test-only-database-admin-password"
@@ -32,6 +34,8 @@ variables {
   database_password                = "test-only-database-password"
   keycloak_database_host           = "database.example.invalid"
   keycloak_database_port           = "5432"
+  keycloak_database_pool_port      = "5433"
+  keycloak_database_pool_name      = "keycloak-pool"
   keycloak_database_name           = "keycloak"
   keycloak_database_username       = "keycloak"
   keycloak_database_password       = "test-only-keycloak-password"
@@ -65,6 +69,16 @@ run "seed_keycloak_secrets" {
       azurerm_key_vault_secret.database_admin_port.value == "5432"
     )
     error_message = "The database admin port secret must mirror the database service port."
+  }
+
+  assert {
+    condition = (
+      azurerm_key_vault_secret.database_pool_port.value == "5433" &&
+      azurerm_key_vault_secret.database_pool_name.value == "velotimedb-pool" &&
+      azurerm_key_vault_secret.keycloak_database_pool_port.value == "5433" &&
+      azurerm_key_vault_secret.keycloak_database_pool_name.value == "keycloak-pool"
+    )
+    error_message = "The vault must carry both PgBouncer pools' port and name for External Secrets."
   }
 
   assert {

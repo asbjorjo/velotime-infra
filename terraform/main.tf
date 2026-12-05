@@ -57,6 +57,9 @@ module "database" {
   username = var.database_username
 
   keycloak_username = var.keycloak_database_username
+
+  velotime_pool_size = var.database_velotime_pool_size
+  keycloak_pool_size = var.database_keycloak_pool_size
 }
 
 module "servicebus" {
@@ -93,17 +96,21 @@ module "keyvault" {
 
   database_host           = module.database.database_host
   database_port           = module.database.database_port
+  database_pool_port      = module.database.velotime_pool_port
+  database_pool_name      = module.database.velotime_pool_name
   database_admin_database = module.database.database_admin_database
   database_admin_username = module.database.database_admin_username
   database_admin_password = module.database.database_admin_password
   database_username       = module.database.database_username
   database_password       = module.database.database_password
 
-  keycloak_database_host     = module.database.database_host
-  keycloak_database_port     = module.database.database_port
-  keycloak_database_name     = module.database.keycloak_database_name
-  keycloak_database_username = module.database.keycloak_database_username
-  keycloak_database_password = module.database.keycloak_database_password
+  keycloak_database_host      = module.database.database_host
+  keycloak_database_port      = module.database.database_port
+  keycloak_database_pool_port = module.database.keycloak_pool_port
+  keycloak_database_pool_name = module.database.keycloak_pool_name
+  keycloak_database_name      = module.database.keycloak_database_name
+  keycloak_database_username  = module.database.keycloak_database_username
+  keycloak_database_password  = module.database.keycloak_database_password
 
   keycloak_database_admin_database = module.database.database_admin_database
   keycloak_database_admin_username = module.database.database_admin_username

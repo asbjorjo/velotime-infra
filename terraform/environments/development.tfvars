@@ -15,3 +15,5 @@ servicebus_location       = "norwayeast"
 # The namespace and its two vault secrets were created by hand: import the namespace, keep the secrets.
 servicebus_import_existing = true
 servicebus_manage_secrets  = false
+# PgBouncer pools: rdb.development.1CPU-1GB: max_connections 25 (assumed, as the 2 GB tier), minus 3 reserved, minus 5 for Keycloak.
+database_velotime_pool_size = 17
