@@ -32,8 +32,13 @@ spec:
               - path:
                   type: PathPrefix
                   value: /api/timing/agents
+    # The app-facing Facilities route (development only for now) stays off in production.
     module-facilities-api:
       replicaCount: 2
+      openApi:
+        enabled: false
+      httpRoute:
+        enabled: false
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there. The Swagger UI stays a development aid.
     module-statistics-api:
