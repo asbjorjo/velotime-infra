@@ -18,3 +18,4 @@ resources:
   - keycloak-operator/flux-kustomization.yaml
   - keda/flux-kustomization.yaml
   - metrics-server/flux-kustomization.yaml
+  - reloader/flux-kustomization.yaml

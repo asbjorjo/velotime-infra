@@ -252,8 +252,19 @@ prepared statements don't survive transaction pooling. Direct connections stay f
 users-migration and the legacy agent. Code on the pool must keep session state inside a transaction: only
 `pg_advisory_xact_lock`, no session advisory locks, `LISTEN`, temp tables or session `SET`.
 
-Deployments read their Secrets at start: after the ExternalSecrets refresh, restart the VeloTime Deployments
-and Keycloak (`kubectl -n velotime rollout restart deploy`, and delete the Keycloak pod) to move them onto the pools.
+Deployments read their Secrets at start, so a changed Secret only takes effect after a restart. That restart is
+automatic: [Reloader](#secret-and-configmap-reloads) rolls the VeloTime Deployments once their ExternalSecrets
+refresh (hourly, or at once with `kubectl annotate externalsecret <name> force-sync=$(date +%s) --overwrite`), and the
+Keycloak operator rolls Keycloak within about a minute of a change to a Secret the `Keycloak` resource references.
+
+#### Secret and ConfigMap reloads
+
+[Stakater Reloader](infrastructure/reloader/) runs in the `reloader` namespace of both clusters and watches every
+namespace. It restarts a Deployment or StatefulSet whose Secrets or ConfigMaps change, but only one annotated
+`reloader.stakater.com/auto: "true"`; the VeloTimer chart sets that on all its Deployments. It restarts with the
+`annotations` strategy (a pod template annotation, rolling like `kubectl rollout restart`). Keycloak is not
+annotated: the Keycloak operator already polls the Secrets its `Keycloak` resource references and rolls the pods
+itself. Other workloads (operators, collectors) are not annotated and still need a manual restart.
 
 The `module-profiles-api` deployment in the VeloTimer `v2` chart uses the existing
 `velotimedb` database for its Profiles schema. Its ExternalSecret reads
@@ -353,7 +364,7 @@ Reusable Flux definitions and resource bases are separated from cluster configur
 
 | Layer | Shared configuration | Responsibility |
 | --- | --- | --- |
-| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator, KEDA, metrics-server |
+| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator, KEDA, metrics-server, Reloader |
 | Services | [`services/`](services/) | Telemetry collector, Keycloak database grants/bootstrap credential, Keycloak instance/route |
 | Applications | [`applications/`](applications/) | Velotime realm/client credentials, admin/social-login bootstrap and clients, all Velotime workloads |
 
