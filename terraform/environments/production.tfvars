@@ -16,6 +16,6 @@ termination_protection    = true
 database_maintenance_window_dow  = "monday"
 database_maintenance_window_time = "23:00:00"
 servicebus_location              = "norwayeast"
-# PgBouncer pools: 60 server connections for velotimedb (more bogs down the 2 vCPU database), 10 for Keycloak; owner, 2026-12-05.
-database_velotime_pool_size = 60
+# PgBouncer pools: 100 server connections for velotimedb, 10 for Keycloak (owner, 2026-12-05).
+database_velotime_pool_size = 100
 database_keycloak_pool_size = 10

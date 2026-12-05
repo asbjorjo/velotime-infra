@@ -240,7 +240,7 @@ installing or upgrading the chart.
 `velotimedb-pool` (size `database_velotime_pool_size`) and `keycloak-pool` (size `database_keycloak_pool_size`,
 default 5). Pool sizes are server connections, and all pools together must fit within the plan's
 `max_connections` minus 3 (UpCloud: 25 at 2 GB, 100 at 4 GB, 200 at 8 GB), or the API refuses them with 409. Size for the CPU, not the
-limit: production runs 60 for velotimedb, since more server connections bog the 2 vCPU database down.
+limit: production runs 100 for velotimedb and 10 for Keycloak.
 Their port and name go to the vault as `velotime-database-pool-port`/`-pool-name` and
 `keycloak-database-pool-port`/`-pool-name`.
 
