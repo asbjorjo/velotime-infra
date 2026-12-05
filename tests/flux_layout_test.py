@@ -632,6 +632,19 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertNotIn("keda", self.components)
         self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
 
+    def test_reloader_rolls_annotated_workloads_in_every_cluster(self):
+        # Pods pick up refreshed ExternalSecrets (connection strings, keys) without a manual restart.
+        self.assertEqual(self.components["reloader"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["reloader"][1]["spec"])
+        release = next(
+            resource for resource in self.workloads["reloader"] if resource["kind"] == "HelmRelease"
+        )
+        values = release["spec"]["values"]["reloader"]
+        # Infrastructure reconciles before the velotime namespace exists.
+        self.assertTrue(values["watchGlobally"])
+        self.assertEqual(values["reloadStrategy"], "annotations")
+        self.assertIn("requests", values["deployment"]["resources"])
+
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
             owners = [
