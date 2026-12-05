@@ -47,6 +47,16 @@ spec:
     bootstrap:
       enabled: true
       existingSecret: velotime-bootstrap
+    # Schema migrations connect directly; the services go through the PgBouncer pool (transaction mode).
+    migrationJobs:
+      domains:
+        facilities: {existingSecret: velotime-migration-database}
+        statistics: {existingSecret: velotime-migration-database}
+        timing: {existingSecret: velotime-migration-database}
+        profiles: {existingSecret: velotime-migration-database}
+        notifications: {existingSecret: velotime-migration-database}
+        displays: {existingSecret: velotime-migration-database}
+        access: {existingSecret: velotime-migration-database}
     messageBusTopology:
       existingSecret:
         name: velotime-messagebus-management

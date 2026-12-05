@@ -27,13 +27,14 @@ spec:
     - name: db-url-port
       secret:
         name: keycloak-db-secret
-        key: port
+        key: pool_port
     - name: db-url-database
       secret:
         name: keycloak-db-secret
-        key: database
+        key: pool_database
+    # PgBouncer transaction mode: no named server-side prepared statements (they don't survive a pooled connection).
     - name: db-url-properties
-      value: "?sslmode=require"
+      value: "?sslmode=require&prepareThreshold=0"
   http:
     httpEnabled: true
   ingress:

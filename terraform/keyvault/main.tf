@@ -108,6 +108,34 @@ resource "azurerm_key_vault_secret" "database_port" {
   depends_on   = [time_sleep.rbac_propagation]
 }
 
+resource "azurerm_key_vault_secret" "database_pool_port" {
+  name         = "velotime-database-pool-port"
+  value        = var.database_pool_port
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "database_pool_name" {
+  name         = "velotime-database-pool-name"
+  value        = var.database_pool_name
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "keycloak_database_pool_port" {
+  name         = "keycloak-database-pool-port"
+  value        = var.keycloak_database_pool_port
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "keycloak_database_pool_name" {
+  name         = "keycloak-database-pool-name"
+  value        = var.keycloak_database_pool_name
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
 resource "azurerm_key_vault_secret" "database_admin_port" {
   name         = "velotime-database-admin-port"
   value        = var.database_port

@@ -46,6 +46,26 @@ variable "database_port" {
   type        = string
 }
 
+variable "database_pool_port" {
+  description = "PgBouncer pool port for velotimedb, stored in the vault as velotime-database-pool-port."
+  type        = string
+}
+
+variable "database_pool_name" {
+  description = "PgBouncer pool name for velotimedb (the database name clients use), stored in the vault as velotime-database-pool-name."
+  type        = string
+}
+
+variable "keycloak_database_pool_port" {
+  description = "PgBouncer pool port for the Keycloak database, stored in the vault as keycloak-database-pool-port."
+  type        = string
+}
+
+variable "keycloak_database_pool_name" {
+  description = "PgBouncer pool name for the Keycloak database, stored in the vault as keycloak-database-pool-name."
+  type        = string
+}
+
 variable "database_admin_database" {
   description = "Database instance's admin maintenance database, stored in the vault as velotime-database-admin-database."
   type        = string

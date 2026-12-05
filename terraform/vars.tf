@@ -68,6 +68,17 @@ variable "database_plan_backups" {
   type        = string
 }
 
+variable "database_velotime_pool_size" {
+  description = "Server connections in the velotimedb PgBouncer pool. All pools together must fit within the plan's max_connections minus 3."
+  type        = number
+}
+
+variable "database_keycloak_pool_size" {
+  default     = 5
+  description = "Server connections in the keycloak PgBouncer pool."
+  type        = number
+}
+
 variable "ssh_keys" {
   description = "Authorized SSH public keys for cluster nodes."
   type        = list(string)

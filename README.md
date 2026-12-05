@@ -234,6 +234,25 @@ The `velotime-secrets` ExternalSecret syncs it into the
 reads. Provision this credential in each environment's Key Vault before
 installing or upgrading the chart.
 
+#### PostgreSQL connection pools (PgBouncer)
+
+`terraform/database` creates two transaction-mode PgBouncer pools on the managed PostgreSQL service:
+`velotimedb-pool` (size `database_velotime_pool_size`) and `keycloak-pool` (size `database_keycloak_pool_size`,
+default 5). Pool sizes are server connections, and all pools together must fit within the plan's
+`max_connections` minus 3 (UpCloud: 25 at 2 GB, 100 at 4 GB, 200 at 8 GB), or the API refuses them with 409.
+Their port and name go to the vault as `velotime-database-pool-port`/`-pool-name` and
+`keycloak-database-pool-port`/`-pool-name`.
+
+The VeloTime services' `ConnectionStrings__velotimedb` points at the pool (pool name as the database,
+`No Reset On Close=true`), and Keycloak uses `keycloak-pool` with `prepareThreshold=0`, since named server-side
+prepared statements don't survive transaction pooling. Direct connections stay for the schema migration hooks
+(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs, bootstrap,
+users-migration and the legacy agent. Code on the pool must keep session state inside a transaction: only
+`pg_advisory_xact_lock`, no session advisory locks, `LISTEN`, temp tables or session `SET`.
+
+Deployments read their Secrets at start: after the ExternalSecrets refresh, restart the VeloTime Deployments
+and Keycloak (`kubectl -n velotime rollout restart deploy`, and delete the Keycloak pod) to move them onto the pools.
+
 The `module-profiles-api` deployment in the VeloTimer `v2` chart uses the existing
 `velotimedb` database for its Profiles schema. Its ExternalSecret reads
 `velotime-database-host`, `velotime-database-port`, `velotime-database-user`, and

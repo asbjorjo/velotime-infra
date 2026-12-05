@@ -318,6 +318,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         for key in remote_keys.values():
@@ -343,9 +345,9 @@ class FluxLayoutTests(unittest.TestCase):
                 "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb"
             ),
             "ConnectionStrings__velotimedb": (
-                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database=velotimedb"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -384,6 +386,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
         self.assertEqual(spec["target"]["template"]["data"], {
@@ -393,14 +397,43 @@ class FluxLayoutTests(unittest.TestCase):
                 "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb?sslmode=require"
             ),
             "ConnectionStrings__velotimedb": (
-                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database=velotimedb;SSL Mode=Require"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
+
+    def test_schema_migrations_connect_directly_not_through_the_pool(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        domains = release["spec"]["values"]["migrationJobs"]["domains"]
+        self.assertEqual(set(domains), {
+            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access",
+        })
+        for domain, overrides in domains.items():
+            with self.subTest(domain=domain):
+                self.assertEqual(overrides["existingSecret"], "velotime-migration-database")
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == "velotime-migration-database"
+        )
+        self.assertEqual(secret["spec"]["target"]["template"]["data"], {
+            "ConnectionStrings__velotimedb": (
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
+                "Database=velotimedb;SSL Mode=Require"
+            ),
+        })
+        self.assertEqual(
+            {entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]}["VELOTIMEDB_PORT"],
+            "velotime-database-port",
+        )
 
     def test_displays_and_access_apis_use_existing_vault_database_and_cache_credentials(self):
         release = next(
@@ -437,6 +470,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         for key in remote_keys.values():
@@ -449,9 +484,9 @@ class FluxLayoutTests(unittest.TestCase):
             "password={{ .CACHE_PASSWORD }},ssl=true"
         ))
         self.assertEqual(data["ConnectionStrings__velotimedb"], (
-            "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+            "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
             "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-            "Database=velotimedb;SSL Mode=Require"
+            "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
         ))
         self.assertNotIn("ConnectionStrings__MessageBus", data)
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -620,7 +655,7 @@ class FluxLayoutTests(unittest.TestCase):
             for option in keycloak["spec"]["additionalOptions"]
         }
         self.assertEqual(
-            keycloak_options["db-url-properties"]["value"], "?sslmode=require",
+            keycloak_options["db-url-properties"]["value"], "?sslmode=require&prepareThreshold=0",
         )
 
         database_templates = []

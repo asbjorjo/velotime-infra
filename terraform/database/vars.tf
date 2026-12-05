@@ -69,3 +69,14 @@ variable "maintenance_window_time" {
   type        = string
   default     = null
 }
+
+variable "velotime_pool_size" {
+  description = "Server connections in the velotimedb PgBouncer pool."
+  type        = number
+}
+
+variable "keycloak_pool_size" {
+  description = "Server connections in the keycloak PgBouncer pool."
+  type        = number
+  default     = 5
+}
