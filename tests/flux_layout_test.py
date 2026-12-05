@@ -347,7 +347,7 @@ class FluxLayoutTests(unittest.TestCase):
             "ConnectionStrings__velotimedb": (
                 "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -399,7 +399,7 @@ class FluxLayoutTests(unittest.TestCase):
             "ConnectionStrings__velotimedb": (
                 "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -486,7 +486,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(data["ConnectionStrings__velotimedb"], (
             "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
             "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-            "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true"
+            "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
         ))
         self.assertNotIn("ConnectionStrings__MessageBus", data)
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
