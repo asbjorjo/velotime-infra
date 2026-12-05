@@ -30,11 +30,23 @@ spec:
               - path:
                   type: PathPrefix
                   value: /api/timing/agents
+    # Apps read the track list, layouts and course points on the API host (VeloTimer docs/app-developer-guide.md).
+    # The chart routes only those GET reads and the API docs, and keeps the route off unless enabled here. Not the
+    # WebUI host: the BFF serves its own /api/facilities there. Needs a VeloTime chart with openApi on Facilities.
     module-facilities-api:
       resources:
         requests:
           cpu: 5m
       replicaCount: 1
+      openApi:
+        enabled: true
+      httpRoute:
+        enabled: true
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
     # host: the BFF serves /api/statistics there.
     module-statistics-api:
