@@ -152,6 +152,10 @@ must match the endpoints' metrics credentials, not the database/cache login
 credentials. The `database-metrics` ExternalSecret reads them through the shared
 `azure-keyvault` store into a Kubernetes Secret consumed by the new collector.
 Allow the collector's network access to both endpoints on port 9273.
+Terraform keeps both endpoints off the public Internet
+(`public_access_prometheus = false`); the collector reaches them over the private
+network. The metrics credentials themselves are set in the UpCloud console; the
+provider and `upctl` have no setting for them.
 The scrapes use HTTPS but skip certificate verification
 (`insecure_skip_verify`), so the basic-auth credentials are encrypted in transit
 but the endpoints' identity is not checked; keep the network path trusted.
