@@ -1433,6 +1433,16 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(release["spec"]["targetNamespace"], "kube-system")
         # UpCloud kubelet serving certificates have no IP SANs.
         self.assertIn("--kubelet-insecure-tls", release["spec"]["values"]["args"])
+        # Highly available: two replicas on different nodes, one kept through drains.
+        values = release["spec"]["values"]
+        self.assertEqual(values["replicas"], 2)
+        self.assertEqual(values["podDisruptionBudget"], {"enabled": True, "minAvailable": 1})
+        (term,) = values["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        self.assertEqual(term["topologyKey"], "kubernetes.io/hostname")
+        self.assertEqual(
+            term["labelSelector"]["matchLabels"],
+            {"app.kubernetes.io/name": "metrics-server", "app.kubernetes.io/instance": "metrics-server"},
+        )
 
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")

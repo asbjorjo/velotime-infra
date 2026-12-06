@@ -32,3 +32,18 @@ spec:
     # inside the cluster; only the kubelet certificate check is skipped, as the node collector's kubeletstats does.
     args:
       - --kubelet-insecure-tls
+    # High availability as upstream recommends: two replicas on different nodes, and a disruption budget that keeps
+    # one serving during node drains. The API server's --enable-aggregator-routing is not settable on the managed
+    # control plane and is optional.
+    replicas: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: metrics-server
+                app.kubernetes.io/instance: metrics-server
