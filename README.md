@@ -241,7 +241,7 @@ installing or upgrading the chart.
 #### Backing up operator-managed secrets
 
 Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
-`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook}-*` social login secrets, and development's hand-set
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, and development's hand-set
 `velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
 environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
 writes for that environment (including the `count`-guarded Service Bus secrets, resolved through
@@ -656,7 +656,7 @@ the role itself to the Timing and Statistics permissions the import needs. These
 The `velotime.webui.directory` account receives the `velotime-user-directory` composite realm role
 (`realm-management` `view-users`/`query-users`); the WebUI reads it as `USER_DIRECTORY_CLIENT_SECRET` to show owner
 names and grant access by email, after checking VeloTimer's own access policies.
-Google and Facebook identity providers are reconciled separately as described
+Google, Facebook and Strava identity providers are reconciled separately as described
 below. SMTP is not provisioned here.
 
 The WebUI client is initialized by the realm import, not continuously reconciled
@@ -667,27 +667,42 @@ to an existing environment, arrange an explicit ownership handoff for the existi
 behavior before allowing Flux to prune the old CR. Do not delete the realm to
 re-run the import.
 
-#### Google And Facebook Login
+#### Google, Facebook And Strava Login
 
 The `keycloak-admin-bootstrap` component includes a `keycloak-social-logins`
-CronJob that reconciles the `google` and `facebook` aliases every five minutes.
+CronJob that reconciles the `google`, `facebook` and `strava` aliases every five minutes.
 It works for both new and existing `velotime` realms without deleting or
-reimporting the realm. Both providers appear on the login screen, request email
-access, use the built-in `first broker login` flow, and do not automatically
+reimporting the realm. All three providers appear on the login screen, use the
+built-in `first broker login` flow and do not automatically
 trust provider email addresses or store provider tokens. Existing-account linking
 retains Keycloak's default verification requirements.
 
-Before deploying, create real OAuth applications in Google Cloud and Meta's
-developer console and populate these four secrets in the development Azure Key
+Google and Facebook request email access. Strava has no OpenID Connect support,
+so `strava` is a generic **OAuth v2** provider (`providerId` `oauth2`) with
+Strava's authorize, token and athlete (`/api/v3/athlete`) endpoints, scope
+`read`, and the athlete `id` as the user ID (`username`, `firstname`, `lastname`
+map to the profile). Strava never returns an email address, so first broker
+login asks the user for one. The Strava login does not store tokens; Strava
+uploads use the separate export consent (`velotime-strava-*` secrets), not this
+provider.
+
+Before deploying, create real OAuth applications in Google Cloud, Meta's
+developer console and Strava (<https://www.strava.com/settings/api>) and populate these six secrets in the development Azure Key
 Vault (these are externally issued credentials, not Terraform-generated values):
 
 | Provider | Client ID / app ID vault secret | Client / app secret vault secret | Authorized redirect URI |
 | --- | --- | --- | --- |
 | Google | `keycloak-google-client-id` | `keycloak-google-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/google/endpoint` |
 | Facebook | `keycloak-facebook-client-id` | `keycloak-facebook-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/facebook/endpoint` |
+| Strava | `keycloak-strava-client-id` | `keycloak-strava-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/strava/endpoint` |
 
 Configure the Google consent screen/audience and Meta app domains, Facebook Login
-and app mode/review requirements for the users who should sign in. Development
+and app mode/review requirements for the users who should sign in. A Strava
+app has a single **Authorization Callback Domain** and Strava only promises support
+for one host, so set it to the Keycloak host (`auth.development.veloti.me`,
+`auth.veloti.me`). The session export app's callback domain is the WebUI host, so
+the login normally needs its own Strava app, one per environment, unless a parent
+domain (`veloti.me`) is verified to cover both redirect hosts. Development
 or testing apps may restrict login to explicitly listed testers.
 
 External Secrets copies these values into `keycloak-social-logins` in the
@@ -695,8 +710,12 @@ External Secrets copies these values into `keycloak-social-logins` in the
 becoming Ready and block the bootstrap Kustomization and its dependents; provision
 them before rollout. Rotation is picked up on the next scheduled run after the
 one-hour ExternalSecret refresh. Each run writes the vault secret even when
-Keycloak masks the stored value. Only these two aliases are managed; other
-providers and additional provider configuration are preserved. Removing the
+Keycloak masks the stored value. Only these three aliases are managed; other
+providers and additional provider configuration are preserved. An existing,
+hand-configured `strava` provider is adopted when it is an OAuth v2 provider
+(existing user links keep working because the user ID is the athlete `id`); if it
+was created as another provider type the run fails without touching it, so
+recreate it as OAuth v2 first (deleting a provider removes its user links). Removing the
 CronJob does not delete the providers. Do not edit managed fields in the Admin UI;
 the next run restores them.
 
