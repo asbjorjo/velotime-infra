@@ -238,6 +238,25 @@ The `velotime-secrets` ExternalSecret syncs it into the
 reads. Provision this credential in each environment's Key Vault before
 installing or upgrading the chart.
 
+#### Backing up operator-managed secrets
+
+Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook}-*` social login secrets, and development's hand-set
+`velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
+environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
+writes for that environment (including the `count`-guarded Service Bus secrets, resolved through
+`terraform/environments/<env>.tfvars`), and exports the rest with their values as JSON:
+
+```sh
+az login
+scripts/export-unmanaged-keyvault-secrets.sh --names-only          # names only, both environments
+scripts/export-unmanaged-keyvault-secrets.sh -o ~/velotime-vault-backup.json production
+```
+
+The export is **plaintext**. The script refuses output paths inside this repository and creates the
+file with mode 600; store it encrypted and delete it afterwards. `--list-managed` prints the
+Terraform-managed names without Azure access, and `tests/keyvault_export_test.py` checks the parser.
+
 #### PostgreSQL connection pools (PgBouncer)
 
 `terraform/database` creates two transaction-mode PgBouncer pools on the managed PostgreSQL service:
