@@ -24,6 +24,12 @@ spec:
     - secretKey: facebook-client-secret
       remoteRef:
         key: keycloak-facebook-client-secret
+    - secretKey: strava-client-id
+      remoteRef:
+        key: keycloak-strava-client-id
+    - secretKey: strava-client-secret
+      remoteRef:
+        key: keycloak-strava-client-secret
 ---
 apiVersion: batch/v1
 kind: CronJob
