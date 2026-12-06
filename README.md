@@ -534,8 +534,9 @@ clusters, plus production-only checks. The differences:
 - **Metrics API.** The shared infrastructure layer installs
   [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for
   `kubectl top` and CPU/memory autoscaling. UpCloud Managed Kubernetes does not ship one, and its kubelet serving
-  certificates have no IP SANs, so it runs with `--kubelet-insecure-tls`. Development deletes it in its
-  infrastructure overlay.
+  certificates have no IP SANs, so it runs with `--kubelet-insecure-tls`. It runs two replicas on different
+  nodes with a disruption budget of one available, so `kubectl top` and autoscaling survive a node drain. Development
+  deletes it in its infrastructure overlay.
 - **Platform.** No CPU trims for KEDA, Keycloak operator or OpenTelemetry operator. The Cilium values are copied
   from development: compare them with the production cluster's preinstalled release
   (`helm -n kube-system get values cilium`) before the first reconcile.
