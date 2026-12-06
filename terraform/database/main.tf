@@ -18,7 +18,8 @@ resource "upcloud_managed_database_postgresql" "instance" {
   }
 
   properties {
-    version = "18"
+    version                  = "18"
+    public_access_prometheus = false
   }
 
   network {
