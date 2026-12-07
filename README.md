@@ -516,7 +516,7 @@ clusters, plus production-only checks. The differences:
   in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmReleases patched back to
   `./charts/velotime*` from it, and the OCIRepositories deleted.
 - **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
-  run 1, and the replay lanes scale 0 to 2 with KEDA. (Development runs no replay lane: its topology override
+  run 1, and the replay lanes scale from 0 with KEDA (Timing up to 3, Statistics up to 2). (Development runs no replay lane: its topology override
   sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
   `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the

@@ -60,11 +60,13 @@ spec:
     module-access-api:
       replicaCount: 2
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
-    # scale from 0 to 2 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling).
+    # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): Timing up to 3,
+    # Statistics up to the chart's 2.
     module-timing-processor:
       replay:
         autoscaling:
           enabled: true
+          maxReplicas: 3
     module-statistics-processor:
       replay:
         autoscaling:
