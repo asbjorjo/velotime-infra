@@ -1410,11 +1410,15 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             with self.subTest(service=name):
                 self.assertEqual(values[name]["replicaCount"], 2)
                 self.assertNotIn("cpu", values[name].get("resources", {}).get("requests", {}))
-        for processor in ("module-timing-processor", "module-statistics-processor"):
+        expected_replay = {
+            "module-timing-processor": {"autoscaling": {"enabled": True, "maxReplicas": 3}},
+            "module-statistics-processor": {"autoscaling": {"enabled": True}},
+        }
+        for processor, replay in expected_replay.items():
             with self.subTest(processor=processor):
                 self.assertNotIn("replicaCount", values[processor])
                 self.assertNotIn("messaging", values[processor])
-                self.assertEqual(values[processor]["replay"], {"autoscaling": {"enabled": True}})
+                self.assertEqual(values[processor]["replay"], replay)
 
     def test_production_release_has_no_seed_data_or_topology_override(self):
         release = self.release("velotime")
