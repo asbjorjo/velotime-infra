@@ -6,5 +6,6 @@ metadata:
 spec:
   dnsNames:
     - development.veloti.me
+    - development.skati.me
     - auth.development.veloti.me
     - api.development.veloti.me

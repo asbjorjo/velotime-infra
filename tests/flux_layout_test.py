@@ -1266,10 +1266,14 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )
         self.assertEqual(
             set(certificate["spec"]["dnsNames"]),
-            {"production.veloti.me", "veloti.me", "auth.veloti.me", "api.veloti.me"},
+            {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "skati.me"},
         )
         values = self.release("velotime")["spec"]["values"]
         self.assertEqual(values["webui"]["httpRoute"]["hostnames"], [self.WEBUI_HOST])
+        # skati.me opens the same WebUI on long track skating (VeloTimer docs/multi-sport-plan.md).
+        self.assertEqual(
+            values["webui"]["sportHosts"], [{"sport": "LongTrackSkating", "hostnames": ["skati.me"]}],
+        )
         self.assertEqual(
             values["module-statistics-api"]["httpRoute"]["hostnames"], ["api.veloti.me"],
         )
@@ -1280,6 +1284,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST])
         external_dns = self.release("external-dns")
         self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
+        self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me", "skati.me"])
         store = next(
             resource for resource in self.workloads["external-secrets-crs"]
             if resource["kind"] == "ClusterSecretStore"
@@ -1377,10 +1382,14 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         webui = next(client for client in realm["clients"] if client["clientId"] == "velotime.webui")
         origin = f"https://{self.WEBUI_HOST}"
         self.assertEqual(webui["rootUrl"], origin)
+        skating = "https://skati.me"
         self.assertEqual(
-            webui["redirectUris"], [f"{origin}/signin-oidc", f"{origin}/signout-callback-oidc"],
+            webui["redirectUris"], [
+                f"{origin}/signin-oidc", f"{origin}/signout-callback-oidc",
+                f"{skating}/signin-oidc", f"{skating}/signout-callback-oidc",
+            ],
         )
-        self.assertEqual(webui["webOrigins"], [origin])
+        self.assertEqual(webui["webOrigins"], [origin, skating])
         mapper = realm["clientScopes"][0]["protocolMappers"][0]
         self.assertEqual(mapper["config"]["included.custom.audience"], origin)
 

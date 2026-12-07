@@ -7,6 +7,8 @@ spec:
   dnsNames:
     # The WebUI stays at production.veloti.me until VeloTimer v1 (veloti.me) is replaced.
     - production.veloti.me
+    # The skating host of the WebUI (multi-sport plan); HTTP-01 once external-dns points it at the gateway.
+    - skati.me
     # Covered ahead of the v1 cut-over without naming it on any route or listener, so external-dns leaves
     # veloti.me's record alone. The issuer validates it over DNS-01 (see cert-manager-issuer).
     - veloti.me
