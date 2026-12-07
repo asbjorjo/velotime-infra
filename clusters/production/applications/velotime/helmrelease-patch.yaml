@@ -77,6 +77,11 @@ spec:
       httpRoute:
         hostnames:
           - production.veloti.me
+      # Opens on long track skating: its own HTTPRoute sets X-VeloTime-Sport (multi-sport plan).
+      sportHosts:
+        - sport: LongTrackSkating
+          hostnames:
+            - skati.me
     # Managed Valkey from Terraform.
     valkey:
       replicaCount: 0

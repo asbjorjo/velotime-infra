@@ -113,6 +113,11 @@ spec:
       httpRoute:
         hostnames:
           - development.veloti.me
+      # Opens on long track skating: its own HTTPRoute sets X-VeloTime-Sport (multi-sport plan).
+      sportHosts:
+        - sport: LongTrackSkating
+          hostnames:
+            - development.skati.me
     valkey:
       replicaCount: 0
     messageBusTopology:
