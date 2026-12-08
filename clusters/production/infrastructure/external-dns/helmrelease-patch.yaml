@@ -8,6 +8,6 @@ spec:
     txtOwnerId: production
     domainFilters:
       - veloti.me
-      - skati.me
+    # skati.me is a zone apex: Terraform manages its A record (skating_apex_ipv4).
     extraArgs:
       azure-resource-group: velotime-rg-noe

@@ -161,3 +161,21 @@ variable "servicebus_manage_secrets" {
   description = "Create the namespace access rules and write velotime-messagebus and velotime-messagebus-management to the vault. False keeps hand-set credentials (development)."
   type        = bool
 }
+
+variable "dns_resource_group_name" {
+  default     = "velotime-rg-noe"
+  description = "Azure resource group of the public DNS zones (veloti.me, skati.me), created by hand."
+  type        = string
+}
+
+variable "skating_dns_zone" {
+  default     = "skati.me"
+  description = "Azure DNS zone of the skating host."
+  type        = string
+}
+
+variable "skating_apex_ipv4" {
+  default     = []
+  description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. Update when UpCloud changes the load balancer's IP."
+  type        = list(string)
+}
