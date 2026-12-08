@@ -19,3 +19,21 @@
         clientSecretSecretRef:
           name: cert-manager-azure-dns
           key: client-secret
+# skati.me validates over DNS-01 too, so its certificate does not depend on the apex A record reaching the gateway.
+- op: add
+  path: /spec/acme/solvers/-
+  value:
+    selector:
+      dnsNames:
+        - skati.me
+    dns01:
+      azureDNS:
+        environment: AzurePublicCloud
+        tenantID: ${AZURE_DNS_TENANT_ID}
+        subscriptionID: ${AZURE_DNS_SUBSCRIPTION_ID}
+        resourceGroupName: ${AZURE_DNS_RESOURCE_GROUP}
+        hostedZoneName: skati.me
+        clientID: ${AZURE_DNS_CLIENT_ID}
+        clientSecretSecretRef:
+          name: cert-manager-azure-dns
+          key: client-secret
