@@ -1425,7 +1425,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         expected_replay = {
             "module-timing-processor": {"autoscaling": {"enabled": True, "maxReplicas": 3}},
             "module-statistics-processor": {
-                "autoscaling": {"enabled": True},
+                "autoscaling": {"enabled": True, "maxReplicas": 3},
                 "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}},
             },
         }
