@@ -1278,10 +1278,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
         )
         self.assertEqual(skating["spec"]["hostnames"], ["skati.me"])
-        # A zone apex cannot be a CNAME, so external-dns gets the load balancer's IP for A records.
-        self.assertRegex(
-            skating["metadata"]["annotations"]["external-dns.alpha.kubernetes.io/target"], r"^\d+\.\d+\.\d+\.\d+$",
-        )
+        # A zone apex cannot be a CNAME: its A record is set by hand, not by external-dns.
+        self.assertNotIn("annotations", skating["metadata"])
         self.assertEqual(skating["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}])
         for rule in skating["spec"]["rules"]:
             self.assertEqual(rule["backendRefs"], [{"name": "webui", "port": 80}])
@@ -1297,7 +1295,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST])
         external_dns = self.release("external-dns")
         self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
-        self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me", "skati.me"])
+        self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me"])
         store = next(
             resource for resource in self.workloads["external-secrets-crs"]
             if resource["kind"] == "ClusterSecretStore"

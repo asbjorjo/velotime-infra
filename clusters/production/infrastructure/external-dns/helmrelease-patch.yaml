@@ -8,6 +8,6 @@ spec:
     txtOwnerId: production
     domainFilters:
       - veloti.me
-      - skati.me
+    # skati.me is a zone apex: its A record is set by hand (applications/velotime/skating-host-route.yaml).
     extraArgs:
       azure-resource-group: velotime-rg-noe
