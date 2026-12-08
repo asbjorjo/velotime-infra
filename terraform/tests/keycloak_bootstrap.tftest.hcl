@@ -19,6 +19,7 @@ variables {
   basename                         = "test"
   location                         = "westeurope"
   eso_principal_object_id          = "00000000-0000-0000-0000-000000000004"
+  kubernetes_cluster_id            = "00000000-0000-0000-0000-000000000005"
   cache_host                       = "cache.example.invalid"
   cache_port                       = "6379"
   cache_username                   = "test"
