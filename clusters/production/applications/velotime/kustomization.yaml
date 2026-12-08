@@ -3,6 +3,5 @@ kind: Kustomization
 resources:
   - ../../../../applications/velotime
   - legacy-info-screen-redirects.yaml
-  - skating-host-route.yaml
 patches:
   - path: helmrelease-patch.yaml

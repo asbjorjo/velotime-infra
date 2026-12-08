@@ -142,7 +142,12 @@ spec:
       httpRoute:
         hostnames:
           - production.veloti.me
-      # skati.me: skating-host-route.yaml until production runs a chart with webui.sportHosts (VeloTimer #365).
+      # skati.me opens on long track skating: its own HTTPRoute sets X-VeloTime-Sport (multi-sport plan).
+      # Production external-dns ignores skati.me; Terraform manages the apex A record (skating_apex_ipv4).
+      sportHosts:
+        - sport: LongTrackSkating
+          hostnames:
+            - skati.me
     # Managed Valkey from Terraform.
     valkey:
       replicaCount: 0
