@@ -1,13 +1,19 @@
 # skati.me, the skating host of the WebUI (VeloTimer docs/multi-sport-plan.md "Default sport per host").
 # Production runs chart 2.3.2, whose webui subchart has no sportHosts value, so it renders no route for skati.me and
 # external-dns has no hostname to publish. This route stands in until production runs a release with VeloTimer #365;
-# then delete this file and set webui.sportHosts in helmrelease-patch.yaml, as development does.
+# then delete this file and set webui.sportHosts in helmrelease-patch.yaml, as development does, keeping the
+# target annotation below on the route (webui.httpRoute.annotations would also put it on the cycling route).
 # The header does nothing on 2.3.2 (skati.me shows the cycling site); the WebUI from #365 opens on skating with it.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: webui-longtrackskating
   namespace: velotime
+  annotations:
+    # skati.me is a zone apex, which cannot be a CNAME (Azure answers 409: the apex holds NS and SOA), so
+    # external-dns publishes A records to the production gateway load balancer's IP instead of a CNAME to its
+    # hostname (lb-0a5c6fb40e3246e4a47ab07ec71ad248-1.upcloudlb.com). If UpCloud changes that IP, update it here.
+    external-dns.alpha.kubernetes.io/target: 145.225.93.61
 spec:
   parentRefs:
     - name: gateway

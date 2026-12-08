@@ -1278,6 +1278,10 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
         )
         self.assertEqual(skating["spec"]["hostnames"], ["skati.me"])
+        # A zone apex cannot be a CNAME, so external-dns gets the load balancer's IP for A records.
+        self.assertRegex(
+            skating["metadata"]["annotations"]["external-dns.alpha.kubernetes.io/target"], r"^\d+\.\d+\.\d+\.\d+$",
+        )
         self.assertEqual(skating["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}])
         for rule in skating["spec"]["rules"]:
             self.assertEqual(rule["backendRefs"], [{"name": "webui", "port": 80}])
