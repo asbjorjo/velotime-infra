@@ -1278,6 +1278,10 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
         )
         self.assertEqual(skating["spec"]["hostnames"], ["skati.me"])
+        # A zone apex cannot be a CNAME, so external-dns gets the load balancer's IP for A records.
+        self.assertRegex(
+            skating["metadata"]["annotations"]["external-dns.alpha.kubernetes.io/target"], r"^\d+\.\d+\.\d+\.\d+$",
+        )
         self.assertEqual(skating["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}])
         for rule in skating["spec"]["rules"]:
             self.assertEqual(rule["backendRefs"], [{"name": "webui", "port": 80}])
@@ -1313,16 +1317,19 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         solvers = issuer["spec"]["acme"]["solvers"]
         self.assertIn("http01", solvers[0])
         self.assertNotIn("selector", solvers[0])
+        # skati.me also validates over DNS-01, so its certificate does not wait on the apex record.
         dns01 = [solver for solver in solvers if "dns01" in solver]
-        self.assertEqual(len(dns01), 1)
-        self.assertEqual(dns01[0]["selector"], {"dnsNames": ["veloti.me"]})
-        azure = dns01[0]["dns01"]["azureDNS"]
-        self.assertEqual(azure["hostedZoneName"], "veloti.me")
         self.assertEqual(
-            azure["clientSecretSecretRef"], {"name": "cert-manager-azure-dns", "key": "client-secret"},
+            [(solver["selector"], solver["dns01"]["azureDNS"]["hostedZoneName"]) for solver in dns01],
+            [({"dnsNames": ["veloti.me", "www.veloti.me"]}, "veloti.me"), ({"dnsNames": ["skati.me"]}, "skati.me")],
         )
-        for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
-            self.assertRegex(azure[field], r"^\$\{AZURE_DNS_[A-Z_]+\}$")
+        for solver in dns01:
+            azure = solver["dns01"]["azureDNS"]
+            self.assertEqual(
+                azure["clientSecretSecretRef"], {"name": "cert-manager-azure-dns", "key": "client-secret"},
+            )
+            for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
+                self.assertRegex(azure[field], r"^\$\{AZURE_DNS_[A-Z_]+\}$")
 
         gate = self.components["cert-manager-issuer"][1]["spec"]
         self.assertIn({"name": "cert-manager-dns01-secrets"}, gate["dependsOn"])
