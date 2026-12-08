@@ -18,11 +18,13 @@ spec:
       valueFrom:
         fieldRef:
           fieldPath: status.hostIP
+  # Measured at ~30-35Mi on production (2026-12-08); a 256Mi request on every node reserved ~1.1Gi it never used.
+  # The memory limiter below stays under the limit.
   resources:
     requests:
-      memory: 256Mi
+      memory: 64Mi
     limits:
-      memory: 512Mi
+      memory: 256Mi
   securityContext:
     allowPrivilegeEscalation: false
     capabilities:
@@ -78,8 +80,8 @@ spec:
     processors:
       memory_limiter:
         check_interval: 5s
-        limit_mib: 384
-        spike_limit_mib: 64
+        limit_mib: 192
+        spike_limit_mib: 48
       resource/node:
         attributes:
           - key: k8s.node.name

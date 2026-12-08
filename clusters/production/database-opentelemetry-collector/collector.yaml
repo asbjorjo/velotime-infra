@@ -5,6 +5,13 @@ metadata:
   namespace: velotime-instrumentation
 spec:
   mode: deployment
+  # Measured at ~70Mi on production (2026-12-08). Without a request the pod was best-effort: first to be evicted
+  # and invisible to the scheduler.
+  resources:
+    requests:
+      memory: 96Mi
+    limits:
+      memory: 256Mi
   envFrom:
     - secretRef:
         name: database-metrics

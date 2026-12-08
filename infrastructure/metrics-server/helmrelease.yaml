@@ -36,6 +36,13 @@ spec:
     # one serving during node drains. The API server's --enable-aggregator-routing is not settable on the managed
     # control plane and is optional.
     replicas: 2
+    # The chart requests 200Mi per replica; production measured ~26Mi (2026-12-08).
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
     podDisruptionBudget:
       enabled: true
       minAvailable: 1

@@ -14,10 +14,21 @@ spec:
       oidcAudience: https://production.veloti.me
       oidcAuthority: https://auth.veloti.me/
     # Every HTTP service runs 2 replicas, so rollouts and node drains always leave one ready (VeloTimer production
-    # cluster plan, Part 2; the chart adds a PodDisruptionBudget above 1 replica). Resources are the chart defaults
-    # (50m CPU, measured memory); the 5m CPU trims are a development-only fit for its two 1 vCPU nodes.
+    # cluster plan, Part 2; the chart adds a PodDisruptionBudget above 1 replica). CPU stays at the chart's 50m; the
+    # 5m CPU trims are a development-only fit for its two 1 vCPU nodes.
+    #
+    # Memory follows `kubectl top` on production during a replay (2026-12-08) instead of the chart's flat
+    # 256Mi request / 1Gi limit: requests sit at the busier replica's working set, so the scheduler packs nodes by
+    # what pods really use, and limits are about twice that. The 1Gi limits added up to ~23Gi on five 4 GB nodes,
+    # and .NET sizes its GC heap from the limit (75% of it), so an idle-looking pod could grow far past its request
+    # on a full node. Small APIs: 192Mi/512Mi; busier APIs: 320Mi/768Mi.
     module-timing-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 320Mi
+        limits:
+          memory: 768Mi
       # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
       # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
       # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
@@ -35,6 +46,11 @@ spec:
     # The app-facing Facilities route (development only for now) stays off in production.
     module-facilities-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 320Mi
+        limits:
+          memory: 768Mi
       openApi:
         enabled: false
       httpRoute:
@@ -43,6 +59,11 @@ spec:
     # host: the BFF serves /api/statistics there. The Swagger UI stays a development aid.
     module-statistics-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 320Mi
+        limits:
+          memory: 768Mi
       openApi:
         enabled: false
       httpRoute:
@@ -53,29 +74,71 @@ spec:
           - api.veloti.me
     module-profiles-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
     module-notifications-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
     module-displays-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 320Mi
+        limits:
+          memory: 768Mi
     module-access-api:
       replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): Timing up to 3,
     # Statistics up to the chart's 2.
+    # The Timing replay lane inherits the processor's 256Mi/512Mi. The Statistics replay lane is smaller than the
+    # live processor in memory but busy on CPU (~0.45 core per pod during a replay): its CPU request keeps the
+    # scheduler from stacking both replay pods onto one 2 vCPU node next to other work.
     module-timing-processor:
+      resources:
+        requests:
+          memory: 256Mi
+        limits:
+          memory: 512Mi
       replay:
         autoscaling:
           enabled: true
           maxReplicas: 3
     module-statistics-processor:
+      resources:
+        requests:
+          memory: 384Mi
+        limits:
+          memory: 768Mi
       replay:
         autoscaling:
           enabled: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            memory: 512Mi
     webui:
       replicaCount: 2
+      # Blazor Server circuits keep per-user state, so the WebUI gets the most headroom.
       resources:
         requests:
-          memory: 256Mi
+          memory: 384Mi
+        limits:
+          memory: 1Gi
       httpRoute:
         hostnames:
           - production.veloti.me

@@ -45,3 +45,31 @@ metadata:
   namespace: flux-system
 spec:
   path: ./clusters/production/infrastructure/external-dns
+---
+# The operator manifest requests (and limits) 450Mi; production measured ~220Mi (2026-12-08). Request less, keep the
+# limit.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: keycloak-operator
+  namespace: flux-system
+spec:
+  patches:
+    - patch: |
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: keycloak-operator
+          namespace: keycloak
+        spec:
+          template:
+            spec:
+              containers:
+                - name: keycloak-operator
+                  resources:
+                    requests:
+                      memory: 256Mi
+      target:
+        kind: Deployment
+        name: keycloak-operator
+        namespace: keycloak

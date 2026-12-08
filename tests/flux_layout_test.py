@@ -31,6 +31,7 @@ def identity(resource):
 
 class FluxLayoutTests(unittest.TestCase):
     CLUSTER = "clusters/development"
+    WEBUI_MEMORY_REQUEST = "256Mi"
     WEBUI_HOST = "development.veloti.me"
     AUTH_HOST = "auth.development.veloti.me"
     # Development runs no standalone database, node or cluster telemetry collector.
@@ -237,7 +238,7 @@ class FluxLayoutTests(unittest.TestCase):
         resources = self.workloads["velotime"]
         release = next(resource for resource in resources if resource["kind"] == "HelmRelease")
         values = release["spec"]["values"]
-        self.assertEqual(values["webui"]["resources"]["requests"]["memory"], "256Mi")
+        self.assertEqual(values["webui"]["resources"]["requests"]["memory"], self.WEBUI_MEMORY_REQUEST)
         self.assertFalse(any(
             resource["kind"] == "HorizontalPodAutoscaler" for resource in resources
         ))
@@ -1187,6 +1188,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
 
     CLUSTER = "clusters/production"
     WEBUI_HOST = "production.veloti.me"
+    WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
@@ -1418,7 +1420,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             {"name": "metrics-enabled", "value": "true"}, keycloak["spec"]["additionalOptions"],
         )
 
-    def test_production_http_services_run_two_replicas_at_chart_resources(self):
+    def test_production_http_services_run_two_replicas_at_chart_cpu(self):
         values = self.release("velotime")["spec"]["values"]
         for name in self.HTTP_SERVICES:
             with self.subTest(service=name):
@@ -1426,13 +1428,59 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
                 self.assertNotIn("cpu", values[name].get("resources", {}).get("requests", {}))
         expected_replay = {
             "module-timing-processor": {"autoscaling": {"enabled": True, "maxReplicas": 3}},
-            "module-statistics-processor": {"autoscaling": {"enabled": True}},
+            "module-statistics-processor": {
+                "autoscaling": {"enabled": True},
+                "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}},
+            },
         }
         for processor, replay in expected_replay.items():
             with self.subTest(processor=processor):
                 self.assertNotIn("replicaCount", values[processor])
                 self.assertNotIn("messaging", values[processor])
                 self.assertEqual(values[processor]["replay"], replay)
+
+    def test_production_services_set_measured_memory(self):
+        # Requests near measured use and limits about twice that (2026-12-08), instead of the chart's 256Mi/1Gi.
+        values = self.release("velotime")["spec"]["values"]
+        expected = {
+            "module-access-api": ("192Mi", "512Mi"),
+            "module-notifications-api": ("192Mi", "512Mi"),
+            "module-profiles-api": ("192Mi", "512Mi"),
+            "module-displays-api": ("320Mi", "768Mi"),
+            "module-facilities-api": ("320Mi", "768Mi"),
+            "module-statistics-api": ("320Mi", "768Mi"),
+            "module-timing-api": ("320Mi", "768Mi"),
+            "module-timing-processor": ("256Mi", "512Mi"),
+            "module-statistics-processor": ("384Mi", "768Mi"),
+            "webui": ("384Mi", "1Gi"),
+        }
+        for name, (request, limit) in expected.items():
+            with self.subTest(service=name):
+                resources = values[name]["resources"]
+                self.assertEqual(resources["requests"]["memory"], request)
+                self.assertEqual(resources["limits"]["memory"], limit)
+
+    def test_production_platform_memory_requests(self):
+        keycloak = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "Keycloak"
+        )
+        self.assertEqual(keycloak["spec"]["resources"]["requests"]["memory"], "640Mi")
+        self.assertEqual(keycloak["spec"]["resources"]["limits"]["memory"], "1Gi")
+        (patch,) = self.components["keycloak-operator"][1]["spec"]["patches"]
+        self.assertIn("memory: 256Mi", patch["patch"])
+        metrics_server = next(
+            resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(metrics_server["spec"]["values"]["resources"]["requests"]["memory"], "64Mi")
+        for collector in self.node_resources + self.cluster_resources:
+            if collector["kind"] != "OpenTelemetryCollector":
+                continue
+            with self.subTest(collector=collector["metadata"]["name"]):
+                self.assertEqual(collector["spec"]["resources"]["requests"]["memory"], "64Mi")
+                self.assertEqual(collector["spec"]["resources"]["limits"]["memory"], "256Mi")
+                self.assertEqual(
+                    collector["spec"]["config"]["processors"]["memory_limiter"]["limit_mib"], 192,
+                )
 
     def test_production_release_has_no_seed_data_or_topology_override(self):
         release = self.release("velotime")
