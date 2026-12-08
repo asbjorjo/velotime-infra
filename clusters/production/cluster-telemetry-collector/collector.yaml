@@ -10,11 +10,12 @@ spec:
   serviceAccount: cluster-telemetry
   podAnnotations:
     telemetry.velotime.io/collector: cluster-state
+  # Measured at ~35Mi on production (2026-12-08); the memory limiter below stays under the limit.
   resources:
     requests:
-      memory: 256Mi
+      memory: 64Mi
     limits:
-      memory: 512Mi
+      memory: 256Mi
   securityContext:
     allowPrivilegeEscalation: false
     capabilities:
@@ -45,8 +46,8 @@ spec:
     processors:
       memory_limiter:
         check_interval: 5s
-        limit_mib: 384
-        spike_limit_mib: 64
+        limit_mib: 192
+        spike_limit_mib: 48
       batch:
         timeout: 5s
         send_batch_size: 1024

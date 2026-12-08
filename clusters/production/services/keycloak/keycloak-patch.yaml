@@ -7,6 +7,13 @@ spec:
   # Two instances so sign-in survives a node drain or a Keycloak rollout (VeloTimer production cluster plan,
   # Decisions). The operator spreads them and runs the embedded Infinispan cache across both.
   instances: 2
+  # Each instance runs at ~550-565Mi on production (2026-12-08), above the base's 512Mi request. The JVM sizes its heap
+  # from the 1Gi limit, which stays.
+  resources:
+    requests:
+      memory: 640Mi
+    limits:
+      memory: 1Gi
   hostname:
     hostname: https://auth.veloti.me
   tracing:

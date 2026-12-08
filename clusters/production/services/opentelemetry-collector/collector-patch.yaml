@@ -4,6 +4,13 @@ metadata:
   name: telemetry
   namespace: velotime-instrumentation
 spec:
+  # The gateway every service and collector exports through, measured at ~140Mi on production (2026-12-08). Without a
+  # request it was best-effort: first to be evicted under memory pressure, which drops everyone's telemetry.
+  resources:
+    requests:
+      memory: 192Mi
+    limits:
+      memory: 512Mi
   config:
     receivers:
       prometheus:
