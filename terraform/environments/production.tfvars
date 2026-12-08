@@ -19,3 +19,5 @@ servicebus_location              = "norwayeast"
 # PgBouncer pools: 100 server connections for velotimedb, 10 for Keycloak (owner, 2026-12-05).
 database_velotime_pool_size = 100
 database_keycloak_pool_size = 10
+# skati.me apex A record: the production gateway load balancer lb-0a5c6fb40e3246e4a47ab07ec71ad248-1.upcloudlb.com.
+skating_apex_ipv4 = ["145.225.93.61"]

@@ -123,3 +123,17 @@ module "keyvault" {
   agent_token_send_connection_string   = module.servicebus.agent_token_send_connection_string
   agent_token_listen_connection_string = module.servicebus.agent_token_listen_connection_string
 }
+
+# The skating host's apex record (VeloTimer docs/multi-sport-plan.md). A zone apex cannot be a CNAME and external-dns
+# reads target overrides only from the Gateway, so production external-dns leaves skati.me out and this A record points
+# it at the gateway load balancer's IP. The zone was created by hand; Terraform only manages this record. Unset
+# (development) creates nothing.
+resource "azurerm_dns_a_record" "skating_apex" {
+  count = length(var.skating_apex_ipv4) > 0 ? 1 : 0
+
+  name                = "@"
+  zone_name           = var.skating_dns_zone
+  resource_group_name = var.dns_resource_group_name
+  ttl                 = 300
+  records             = var.skating_apex_ipv4
+}

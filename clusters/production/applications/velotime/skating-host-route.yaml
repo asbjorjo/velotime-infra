@@ -3,7 +3,7 @@
 # external-dns has no hostname to publish. This route stands in until production runs a release with VeloTimer #365;
 # then delete this file and set webui.sportHosts in helmrelease-patch.yaml, as development does.
 # Production external-dns leaves skati.me alone: an apex cannot be a CNAME and external-dns reads target overrides
-# only from the Gateway, so skati.me's A record to the gateway load balancer (145.225.93.61) is set by hand in Azure.
+# only from the Gateway, so Terraform manages skati.me's A record to the gateway load balancer (skating_apex_ipv4).
 # The header does nothing on 2.3.2 (skati.me shows the cycling site); the WebUI from #365 opens on skating with it.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
