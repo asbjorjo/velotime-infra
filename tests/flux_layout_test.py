@@ -1272,21 +1272,17 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )
         values = self.release("velotime")["spec"]["values"]
         self.assertEqual(values["webui"]["httpRoute"]["hostnames"], [self.WEBUI_HOST])
-        # skati.me opens the same WebUI on long track skating (VeloTimer docs/multi-sport-plan.md). Chart 2.3.2 has
-        # no webui.sportHosts, so production carries the route itself until it runs a chart with it.
-        self.assertNotIn("sportHosts", values["webui"])
-        skating = next(
-            resource for resource in self.workloads["velotime"]
-            if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
+        # skati.me opens the same WebUI on long track skating (VeloTimer docs/multi-sport-plan.md): the chart renders
+        # its route from webui.sportHosts, so the overlay no longer carries a hand-made one with the same name.
+        self.assertEqual(
+            values["webui"]["sportHosts"], [{"sport": "LongTrackSkating", "hostnames": ["skati.me"]}],
         )
-        self.assertEqual(skating["spec"]["hostnames"], ["skati.me"])
-        # A zone apex cannot be a CNAME: its A record is set by hand, not by external-dns.
-        self.assertNotIn("annotations", skating["metadata"])
-        self.assertEqual(skating["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}])
-        for rule in skating["spec"]["rules"]:
-            self.assertEqual(rule["backendRefs"], [{"name": "webui", "port": 80}])
-            self.assertIn({"type": "RequestHeaderModifier", "requestHeaderModifier": {
-                "set": [{"name": "X-VeloTime-Sport", "value": "LongTrackSkating"}]}}, rule["filters"])
+        self.assertFalse(
+            any(
+                resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
+                for resource in self.workloads["velotime"]
+            )
+        )
         self.assertEqual(
             values["module-statistics-api"]["httpRoute"]["hostnames"], ["api.veloti.me"],
         )
