@@ -1,0 +1,84 @@
+# Cluster Autoscaler for UpCloud Managed Kubernetes. UpCloud does not run it for us and the upstream project has no
+# UpCloud provider, so this is UpCloud's fork (UpCloudLtd/autoscaler, examples/cluster-autoscaler.yaml) with
+# production limits. It adds nodes to the `default` node group when pods cannot be scheduled (by their requests,
+# not their use) and removes a node that has been unneeded for 10 minutes. Terraform ignores node_count changes so
+# it does not undo these resizes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cluster-autoscaler
+  namespace: kube-system
+  labels:
+    app: cluster-autoscaler
+  annotations:
+    # Restart when the ExternalSecret refreshes a rotated API token.
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cluster-autoscaler
+  template:
+    metadata:
+      labels:
+        app: cluster-autoscaler
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # Nobody.
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: cluster-autoscaler
+      priorityClassName: system-cluster-critical
+      containers:
+        - name: cluster-autoscaler
+          image: ghcr.io/upcloudltd/autoscaler:v1.37.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 300Mi
+          command:
+            - /cluster-autoscaler
+            - --cloud-provider=upcloud
+            - --stderrthreshold=info
+            - --v=2
+            # <min>:<max>:<node group>. The minimum only limits scale-down: the autoscaler never adds nodes just
+            # to reach it. The node group is created with cluster_node_count nodes (production.tfvars).
+            - --nodes=4:6:default
+            - --scale-down-enabled=true
+            - --scale-down-unneeded-time=10m
+            - --scale-down-delay-after-add=10m
+            # Otherwise any pod with an emptyDir, or any kube-system pod without a PodDisruptionBudget, pins its node
+            # and the cluster never shrinks after a replay. Evicted pods are rescheduled; PDBs are still honoured.
+            - --skip-nodes-with-local-storage=false
+            - --skip-nodes-with-system-pods=false
+          env:
+            - name: UPCLOUD_CLUSTER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: upcloud-autoscaler
+                  key: cluster-id
+            - name: UPCLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: upcloud-autoscaler
+                  key: token
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: ssl-certs
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              readOnly: true
+      volumes:
+        - name: ssl-certs
+          hostPath:
+            path: /etc/ssl/certs/ca-certificates.crt
+            type: File
