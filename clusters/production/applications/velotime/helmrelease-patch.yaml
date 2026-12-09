@@ -103,10 +103,10 @@ spec:
           memory: 512Mi
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
-    # The Timing replay lane inherits the processor's 256Mi/512Mi. The Statistics replay lane is smaller than the
-    # live processor in memory but busy on CPU (~0.45 core per pod during a replay): its CPU request keeps the
-    # scheduler from stacking replay pods onto one 2 vCPU node next to other work. Three replay pods request 750m CPU
-    # and 768Mi in all, which fits beside everything else on the five 2 vCPU / 4 GB nodes.
+    # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder
+    # ran out of memory at 512Mi). The Statistics replay lane is also busy on CPU (~0.45 core per pod during a
+    # replay): its CPU request keeps the scheduler from stacking replay pods onto one 2 vCPU node next to other work.
+    # Six replay pods at most request 3Gi in all; the node autoscaler adds a node when they don't fit.
     module-timing-processor:
       resources:
         requests:
@@ -117,6 +117,11 @@ spec:
         autoscaling:
           enabled: true
           maxReplicas: 3
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
     # The Statistics replay lane is also the background recompute lane (VeloTimer production cluster plan, Part 3):
     # it takes configuration, admin, migration and replay recomputes, and KEDA also scales it on those due requests
     # in statistics.recompute_request (VELOTIMEDB_URI from the module-statistics-processor Secret). The chart then
@@ -137,9 +142,9 @@ spec:
         resources:
           requests:
             cpu: 250m
-            memory: 256Mi
-          limits:
             memory: 512Mi
+          limits:
+            memory: 1Gi
     webui:
       replicaCount: 2
       # Blazor Server circuits keep per-user state, so the WebUI gets the most headroom.
