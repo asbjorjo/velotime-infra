@@ -1,0 +1,81 @@
+# Overprovisioning: keep about 15% of each node's memory requests free, so real pods schedule at once and a new
+# node arrives before the existing ones fill up.
+#
+# The placeholders are pause containers with a priority below every real workload (which run at 0 or higher). When
+# a real pod needs their room, the scheduler preempts a placeholder at once. The evicted placeholder goes Pending,
+# and because its priority (-1) is above the autoscaler's expendable cutoff (--expendable-pods-priority-cutoff,
+# default -10), the autoscaler treats it like any other unschedulable pod and adds a node for it. Pods below the
+# cutoff would be ignored and the headroom would never come back.
+#
+# One placeholder per node (required anti-affinity) at the four-node minimum. Each requests 520Mi, about 15% of a
+# CLOUDNATIVE-2xCPU-4GB node's ~3.4 GiB allocatable memory, so real requests stay at or below ~85% of every node
+# while there are four nodes. Nodes the autoscaler adds beyond four carry no placeholder, and a placeholder that
+# has nowhere to go while the group is at six nodes stays Pending: the headroom then runs out like it did before.
+# Raising replicas past the node count would force the group to grow just to place placeholders.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: overprovisioning
+value: -1
+globalDefault: false
+preemptionPolicy: Never
+description: Placeholder pods that reserve node headroom for the Cluster Autoscaler; any real pod preempts them.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: overprovisioning
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: overprovisioning
+  namespace: overprovisioning
+  labels:
+    app: overprovisioning
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: overprovisioning
+  template:
+    metadata:
+      labels:
+        app: overprovisioning
+    spec:
+      priorityClassName: overprovisioning
+      terminationGracePeriodSeconds: 0
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65535
+        runAsGroup: 65535
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: overprovisioning
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+          imagePullPolicy: IfNotPresent
+          resources:
+            # Memory is the headroom. CPU is a token amount: the cluster runs short of memory, not CPU.
+            requests:
+              cpu: 10m
+              memory: 520Mi
+            limits:
+              memory: 520Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
