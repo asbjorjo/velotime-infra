@@ -137,3 +137,24 @@ resource "azurerm_dns_a_record" "skating_apex" {
   ttl                 = 300
   records             = var.skating_apex_ipv4
 }
+
+# The v1 cut-over host's apex record, handled like skati.me's: a zone apex cannot be a CNAME, so production
+# external-dns excludes the bare veloti.me name (its subdomains stay managed there) and this A record points it at the
+# gateway load balancer's IP. The zone and the record were created by hand for VeloTimer v1; the import adopts the
+# existing record instead of failing on it, and is a no-op once the record is in state. Unset (development) creates
+# and imports nothing.
+resource "azurerm_dns_a_record" "velotime_apex" {
+  count = length(var.velotime_apex_ipv4) > 0 ? 1 : 0
+
+  name                = "@"
+  zone_name           = var.velotime_dns_zone
+  resource_group_name = var.dns_resource_group_name
+  ttl                 = 300
+  records             = var.velotime_apex_ipv4
+}
+
+import {
+  for_each = length(var.velotime_apex_ipv4) > 0 ? toset(["existing"]) : toset([])
+  to       = azurerm_dns_a_record.velotime_apex[0]
+  id       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${var.dns_resource_group_name}/providers/Microsoft.Network/dnsZones/${var.velotime_dns_zone}/A/@"
+}
