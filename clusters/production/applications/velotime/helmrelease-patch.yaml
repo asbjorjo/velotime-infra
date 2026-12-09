@@ -13,6 +13,16 @@ spec:
       # No image tag: the chart from ocirepository.yaml names its own release's images.
       oidcAudience: https://production.veloti.me
       oidcAuthority: https://auth.veloti.me/
+      # Third-party libraries (ASP.NET Core, EF Core, HttpClient, Service Bus, ...) log warnings and errors only;
+      # VeloTime's own categories keep Information. Microsoft.Hosting.Lifetime needs its own entry because the
+      # services' appsettings.json set it to Information. Rendered as Logging__LogLevel__* env vars on every
+      # container; needs a VeloTime chart with global.logging (older charts ignore the key). Development keeps
+      # the appsettings.json levels.
+      logging:
+        logLevel:
+          Default: Warning
+          Microsoft.Hosting.Lifetime: Warning
+          VeloTime: Information
     # Every HTTP service runs 2 replicas, so rollouts and node drains always leave one ready (VeloTimer production
     # cluster plan, Part 2; the chart adds a PodDisruptionBudget above 1 replica). CPU stays at the chart's 50m; the
     # 5m CPU trims are a development-only fit for its two 1 vCPU nodes.
