@@ -1225,19 +1225,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     def test_production_webui_runs_as_production_behind_the_gateway(self):
         release = self.release("velotime")
         self.assertNotEqual("Development", release["spec"]["values"]["webui"].get("environment", "Production"))
-        # Until the pinned chart defaults webui.environment to Production (VeloTimer 2.5.0), a post-renderer
-        # overrides the ConfigMap's hardcoded Development.
-        ops = {
-            op["path"]: op["value"]
-            for renderer in release["spec"]["postRenderers"]
-            for patch in renderer["kustomize"]["patches"]
-            for op in yaml.safe_load(patch["patch"])
-        }
-        self.assertEqual({
-            "/data/ASPNETCORE_ENVIRONMENT": "Production",
-            "/data/DOTNET_ENVIRONMENT": "Production",
-            "/data/ASPNETCORE_FORWARDEDHEADERS_ENABLED": "true",
-        }, ops)
+        # From VeloTimer 2.5.0 the chart defaults webui.environment to Production and trusts forwarded headers,
+        # so production needs no post-renderer over the WebUI ConfigMap.
+        self.assertNotIn("postRenderers", release["spec"])
 
     def test_production_files_name_no_development_hosts_or_vault(self):
         for path in (ROOT / self.CLUSTER).rglob("*.yaml"):
