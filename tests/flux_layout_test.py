@@ -242,9 +242,17 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertFalse(any(
             resource["kind"] == "HorizontalPodAutoscaler" for resource in resources
         ))
-        self.assertNotIn("postRenderers", release["spec"])
+        # Post-renderers may only correct the WebUI ConfigMap (environment), never replicas or autoscaling.
+        for renderer in release["spec"].get("postRenderers", []):
+            for patch in renderer["kustomize"]["patches"]:
+                self.assertEqual({"kind": "ConfigMap", "name": "velotime-webui"}, patch["target"])
         for name in ("webui", "module-timing-api", "module-facilities-api", "module-statistics-api"):
             self.assertEqual(values[name]["replicaCount"], 2, name)
+
+    def test_development_webui_keeps_the_development_environment(self):
+        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+        self.assertEqual("Development", release["spec"]["values"]["webui"]["environment"])
+        self.assertNotIn("postRenderers", release["spec"])
 
     def test_statistics_api_uses_existing_vault_messagebus_connection_string(self):
         self.assert_uses_existing_vault_messagebus_connection_string("module-statistics-api")
@@ -1206,12 +1214,30 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
+    test_development_webui_keeps_the_development_environment = None
 
     def release(self, component):
         return next(
             resource for resource in self.workloads[component]
             if resource["kind"] == "HelmRelease"
         )
+
+    def test_production_webui_runs_as_production_behind_the_gateway(self):
+        release = self.release("velotime")
+        self.assertNotEqual("Development", release["spec"]["values"]["webui"].get("environment", "Production"))
+        # Until the pinned chart defaults webui.environment to Production (VeloTimer 2.5.0), a post-renderer
+        # overrides the ConfigMap's hardcoded Development.
+        ops = {
+            op["path"]: op["value"]
+            for renderer in release["spec"]["postRenderers"]
+            for patch in renderer["kustomize"]["patches"]
+            for op in yaml.safe_load(patch["patch"])
+        }
+        self.assertEqual({
+            "/data/ASPNETCORE_ENVIRONMENT": "Production",
+            "/data/DOTNET_ENVIRONMENT": "Production",
+            "/data/ASPNETCORE_FORWARDEDHEADERS_ENABLED": "true",
+        }, ops)
 
     def test_production_files_name_no_development_hosts_or_vault(self):
         for path in (ROOT / self.CLUSTER).rglob("*.yaml"):

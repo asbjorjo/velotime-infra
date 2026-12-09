@@ -105,6 +105,9 @@ spec:
         requests:
           cpu: 5m
     webui:
+      # Development keeps the ASP.NET Core Development environment (access token debug page, developer exception
+      # page). The chart defaults to Production from VeloTimer 2.5.0; older charts hardcode Development.
+      environment: Development
       replicaCount: 1
       resources:
         requests:
