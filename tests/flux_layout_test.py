@@ -1485,7 +1485,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             "module-profiles-api": ("192Mi", "512Mi"),
             "module-displays-api": ("320Mi", "768Mi"),
             "module-facilities-api": ("320Mi", "768Mi"),
-            "module-statistics-api": ("320Mi", "768Mi"),
+            "module-statistics-api": ("512Mi", "1Gi"),
             "module-timing-api": ("320Mi", "768Mi"),
             "module-timing-processor": ("256Mi", "512Mi"),
             "module-statistics-processor": ("384Mi", "768Mi"),
@@ -1589,6 +1589,29 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             {"cluster-id": "upcloud-cluster-id", "token": "upcloud-autoscaler-token"},
         )
         self.assertEqual(resources[("ServiceAccount", "cluster-autoscaler")]["metadata"]["namespace"], "kube-system")
+
+    def test_production_overprovisioning_keeps_node_headroom(self):
+        resources = {(resource["kind"], resource["metadata"]["name"]): resource
+                     for resource in self.standalone_resources["cluster-autoscaler"]}
+        autoscaler = resources[("Deployment", "cluster-autoscaler")]["spec"]["template"]["spec"]["containers"][0]
+        cutoff = next(int(arg.split("=", 1)[1]) for arg in autoscaler["command"]
+                      if arg.startswith("--expendable-pods-priority-cutoff="))
+        priority = resources[("PriorityClass", "overprovisioning")]
+        # Below every real workload, but above the cutoff, so a preempted placeholder still triggers a scale-up.
+        self.assertLess(priority["value"], 0)
+        self.assertGreaterEqual(priority["value"], cutoff)
+        self.assertFalse(priority["globalDefault"])
+        placeholders = resources[("Deployment", "overprovisioning")]
+        spec = placeholders["spec"]["template"]["spec"]
+        self.assertEqual(spec["priorityClassName"], "overprovisioning")
+        # One per node at the four-node minimum; more would force the group to grow just to place them.
+        self.assertEqual(placeholders["spec"]["replicas"], 4)
+        self.assertIn("--nodes=4:6:default", autoscaler["command"])
+        (term,) = spec["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        self.assertEqual(term["topologyKey"], "kubernetes.io/hostname")
+        (container,) = spec["containers"]
+        # About 15% of a 4 GB node's allocatable memory.
+        self.assertEqual(container["resources"]["requests"]["memory"], "520Mi")
 
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")

@@ -239,6 +239,26 @@ fork (`ghcr.io/upcloudltd/autoscaler`, manifests from `UpCloudLtd/autoscaler`
 - Each extra `CLOUDNATIVE-2xCPU-4GB` node costs about €0.022 an hour (€15 a month) plus its disk, so the cap of 6
   bounds the extra spend at about €35 a month.
 
+#### Node headroom (overprovisioning)
+
+The autoscaler only adds a node once a pod is already Pending, so without help nodes fill to 100% of their memory
+requests before a new one starts (a few minutes). [overprovisioning.yaml](clusters/production/cluster-autoscaler/overprovisioning.yaml)
+keeps about **15%** of each node's memory requests free:
+
+- Four `pause` placeholder pods (one per node, required anti-affinity) each request **520Mi**, about 15% of a
+  4 GB node's ~3.4 GiB allocatable, in PriorityClass `overprovisioning` (value **-1**).
+- Any real pod (priority 0 or higher) preempts a placeholder at once and schedules without waiting. The evicted
+  placeholder goes Pending; -1 is above the autoscaler's `--expendable-pods-priority-cutoff=-10`, so the autoscaler
+  adds a node for it and the headroom comes back. A placeholder at -10 or lower would be ignored.
+- The headroom is a reservation, not a hard per-node cap: Kubernetes has no setting that stops the scheduler at 80
+  or 85%. It holds per node while there are four nodes. Nodes added beyond four carry no placeholder, and at the
+  six-node cap a preempted placeholder stays Pending, so the last 15% is then used like before.
+- Cost: the placeholders take ~2 GiB of requests, so the autoscaler reaches a fifth node earlier than it would
+  without them (about €15 a month while it runs). Change the headroom with the placeholder memory request; keep
+  `replicas` at the `--nodes` minimum, because more would make the group grow just to place them.
+
+Check it with `kubectl -n overprovisioning get pods -o wide`: a Pending placeholder means the headroom is in use.
+
 It reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-autoscaler` Secret in `kube-system`, which an
 ExternalSecret fills from the vault:
 

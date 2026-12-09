@@ -80,11 +80,12 @@ spec:
     # host: the BFF serves /api/statistics there. The Swagger UI stays a development aid.
     module-statistics-api:
       replicaCount: 2
+      # Raised from 320Mi/768Mi on 2026-12-09, above the other busier APIs.
       resources:
         requests:
-          memory: 320Mi
+          memory: 512Mi
         limits:
-          memory: 768Mi
+          memory: 1Gi
       openApi:
         enabled: false
       httpRoute:

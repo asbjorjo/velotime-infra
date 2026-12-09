@@ -4,3 +4,4 @@ resources:
   - externalsecret.yaml
   - rbac.yaml
   - deployment.yaml
+  - overprovisioning.yaml

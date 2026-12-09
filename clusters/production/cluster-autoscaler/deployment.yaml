@@ -56,6 +56,9 @@ spec:
             # and the cluster never shrinks after a replay. Evicted pods are rescheduled; PDBs are still honoured.
             - --skip-nodes-with-local-storage=false
             - --skip-nodes-with-system-pods=false
+            # The default, stated because overprovisioning.yaml relies on it: pods below -10 are expendable and never
+            # trigger a scale-up; the overprovisioning placeholders (-1) do.
+            - --expendable-pods-priority-cutoff=-10
           env:
             - name: UPCLOUD_CLUSTER_ID
               valueFrom:
