@@ -117,6 +117,11 @@ spec:
         autoscaling:
           enabled: true
           maxReplicas: 3
+    # The Statistics replay lane is also the background recompute lane (VeloTimer production cluster plan, Part 3):
+    # it takes configuration, admin, migration and replay recomputes, and KEDA also scales it on those due requests
+    # in statistics.recompute_request (VELOTIMEDB_URI from the module-statistics-processor Secret). The chart then
+    # sets the live processor to claim live passings only, so a full-history recompute never delays riders on track.
+    # Needs a VeloTime tag with replay.autoscaling.database; older charts ignore the key.
     module-statistics-processor:
       resources:
         requests:
@@ -127,6 +132,8 @@ spec:
         autoscaling:
           enabled: true
           maxReplicas: 3
+          database:
+            enabled: true
         resources:
           requests:
             cpu: 250m
