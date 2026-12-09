@@ -8,6 +8,27 @@ spec:
   # The base keeps upgrade.remediation.retries: 3 with the default rollback, which is safe because releases
   # overlap under the expand/contract rule (VeloTimer production cluster plan, Part 2).
   timeout: 30m
+  # VeloTime charts up to 2.4.0 hardcode ASPNETCORE_ENVIRONMENT=Development in the WebUI ConfigMap, which shows the
+  # developer exception page to visitors. Production runs the WebUI as Production. TLS ends at the gateway, so the
+  # WebUI must trust X-Forwarded-Proto to build https sign-in redirects outside Development (the Development
+  # environment forced the scheme). From the release that defaults webui.environment to Production (VeloTimer
+  # 2.5.0) the chart sets all three itself, and this post-renderer can go.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: ConfigMap
+              name: velotime-webui
+            patch: |
+              - op: replace
+                path: /data/ASPNETCORE_ENVIRONMENT
+                value: Production
+              - op: replace
+                path: /data/DOTNET_ENVIRONMENT
+                value: Production
+              - op: add
+                path: /data/ASPNETCORE_FORWARDEDHEADERS_ENABLED
+                value: "true"
   values:
     global:
       # No image tag: the chart from ocirepository.yaml names its own release's images.
