@@ -8,7 +8,8 @@ cluster_node_count        = 4
 cache_plan                = "1x1xCPU-1GB"
 database_plan_compute     = "rdb.standard.2CPU-8GB"
 database_plan_node_count  = 1
-database_plan_storage_gib = 50
+# 100 GiB per node (owner, 2026-12-09). The 2 CPU/8 GB Standard plan allows 10-2500 GiB; growing storage is online.
+database_plan_storage_gib = 100
 database_plan_backups     = "regular"
 azure_location            = "swedencentral"
 termination_protection    = true
