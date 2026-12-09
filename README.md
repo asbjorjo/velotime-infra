@@ -218,6 +218,47 @@ root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
 
+### Production node autoscaling
+
+Production runs the Cluster Autoscaler on the `default` node group, between **4 and 6 nodes**
+(`--nodes=4:6:default` in [the Deployment](clusters/production/cluster-autoscaler/deployment.yaml)).
+UpCloud does not run an autoscaler for us and the upstream project has no UpCloud provider, so this is UpCloud's
+fork (`ghcr.io/upcloudltd/autoscaler`, manifests from `UpCloudLtd/autoscaler`
+`cluster-autoscaler/cloudprovider/upcloud/examples`; see the
+[UpCloud guide](https://upcloud.com/docs/guides/cluster-autoscaler/)). Development does not run it.
+
+- It adds a node when pods cannot be scheduled. It decides from pod **requests**, not use, so requests must stay
+  realistic. A replay that KEDA scales out is the usual trigger.
+- It removes a node that has been unneeded for 10 minutes (and not within 10 minutes of a scale-up), draining it
+  first. PodDisruptionBudgets are honoured; pods with `emptyDir` volumes and kube-system pods without a PDB are
+  evicted too, so single-replica workloads restart once on another node.
+- It never scales up just to reach the minimum: the group's starting size comes from `cluster_node_count`.
+- Terraform ignores later `node_count` changes on the node group in both environments, so a changed
+  `cluster_node_count` no longer resizes an existing cluster. Change the `--nodes` limits instead, or resize by hand
+  with `upctl kubernetes nodegroup scale` or the console (the autoscaler may resize it again within its limits).
+- Each extra `CLOUDNATIVE-2xCPU-4GB` node costs about €0.022 an hour (€15 a month) plus its disk, so the cap of 6
+  bounds the extra spend at about €35 a month.
+
+It reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-autoscaler` Secret in `kube-system`, which an
+ExternalSecret fills from the vault:
+
+- `upcloud-cluster-id`: written by `terraform/keyvault` from the cluster module.
+- `upcloud-autoscaler-token`: an UpCloud API token, **set by hand**, because the provider cannot create tokens.
+  Create it in the UpCloud console (API tokens) for a user that can manage Kubernetes clusters, limit it to the
+  cluster's NAT egress IP if you like, and store it with
+  `az keyvault secret set --vault-name velotime-production --name upcloud-autoscaler-token --file <file>`.
+  Tokens last at most 365 days: set a reminder to rotate it. Reloader restarts the autoscaler after the
+  ExternalSecret picks up a new value.
+
+It is a standalone root Flux Kustomization that waits for the infrastructure layer and has no dependants, so a
+missing or expired token fails only `cluster-autoscaler` and never holds back the layers. On first rollout the
+Terraform apply writes `upcloud-cluster-id`; set the token before or after, and the ExternalSecret picks it up
+within the hour (or at once with `kubectl -n kube-system annotate externalsecret upcloud-autoscaler
+force-sync=$(date +%s) --overwrite`).
+
+Check it with `kubectl -n kube-system logs deploy/cluster-autoscaler` and
+`kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml`.
+
 ### Azure Key Vault (`terraform/keyvault`)
 
 The VeloTimer message-bus topology Helm hook needs a separate Key Vault secret
@@ -241,7 +282,7 @@ installing or upgrading the chart.
 #### Backing up operator-managed secrets
 
 Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
-`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, and development's hand-set
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, production's `upcloud-autoscaler-token`, and development's hand-set
 `velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
 environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
 writes for that environment (including the `count`-guarded Service Bus secrets, resolved through

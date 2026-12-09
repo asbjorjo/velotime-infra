@@ -87,6 +87,7 @@ module "keyvault" {
   basename                = var.basename
   location                = var.azure_location
   eso_principal_object_id = var.azure_eso_object_id
+  kubernetes_cluster_id   = module.cluster.cluster_id
   termination_protection  = var.termination_protection
 
   cache_host     = module.cache.database_host
