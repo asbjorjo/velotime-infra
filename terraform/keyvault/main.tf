@@ -252,8 +252,9 @@ resource "azurerm_key_vault_secret" "messagebus_management" {
   depends_on   = [time_sleep.rbac_propagation]
 }
 
-# The cluster autoscaler (clusters/production/cluster-autoscaler) reads the cluster UUID from here.
-# Its UpCloud API token, upcloud-autoscaler-token, is set by hand: the provider cannot create API tokens.
+# The replay node sizer (clusters/production/replay-nodes) reads the cluster UUID from here. Its UpCloud API token,
+# upcloud-autoscaler-token (named for the cluster autoscaler it replaced), is set by hand: the provider cannot
+# create API tokens.
 resource "azurerm_key_vault_secret" "kubernetes_cluster_id" {
   name         = "upcloud-cluster-id"
   value        = var.kubernetes_cluster_id

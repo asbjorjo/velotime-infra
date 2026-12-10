@@ -18,6 +18,9 @@ module "cluster" {
 
   nodes = var.cluster_node_count
 
+  replay_node_plan  = var.cluster_replay_node_plan
+  replay_node_group = var.cluster_replay_node_group
+
   network = module.network.network_id
   gateway = module.network.gateway_id
 

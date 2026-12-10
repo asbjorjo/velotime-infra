@@ -23,10 +23,8 @@ resource "upcloud_kubernetes_node_group" "group" {
   // All nodes in this group will be joined to this cluster
   cluster = upcloud_kubernetes_cluster.instance.id
 
-  // The amount of created nodes (servers) when the group is created. Production's cluster autoscaler
-  // (clusters/production/cluster-autoscaler) resizes the group afterwards, so later changes are
-  // ignored: Terraform would otherwise reset the autoscaler's size on every apply. Resize by hand with
-  // `upctl kubernetes nodegroup scale` or the console, or change the autoscaler's --nodes limits.
+  // Fixed size: nothing autoscales this group (owner, 2026-12-10). Change cluster_node_count in the
+  // environment's tfvars to resize it.
   node_count = var.nodes
 
   // Plan for each node; you can check available plans with upcloud CLI tool (`upctl server plans`) or by making a call to API (https://developers.upcloud.com/1.3/7-plans/)
@@ -58,6 +56,48 @@ resource "upcloud_kubernetes_node_group" "group" {
   # }
 
   // Each node in this group will have keys defined in this list configured as authorized keys (for "debian" user)
+  ssh_keys = var.ssh_keys
+}
+
+# Production's replay node group: only pods that tolerate the replay taint and select the replay label run here
+# (the Timing and Statistics replay lanes; production HelmRelease post-renderer). It starts empty and the replay
+# node sizer (clusters/production/replay-nodes) sets its size between 0 and 2 nodes while replay pods
+# exist, so Terraform ignores later node_count changes.
+resource "upcloud_kubernetes_node_group" "replay" {
+  count = var.replay_node_group ? 1 : 0
+
+  name    = "replay"
+  cluster = upcloud_kubernetes_cluster.instance.id
+
+  node_count = 0
+
+  plan = var.replay_node_plan
+
+  dynamic "cloud_native_plan" {
+    for_each = startswith(var.replay_node_plan, "CLOUDNATIVE") ? [1] : []
+
+    content {
+      storage_tier = "standard"
+      storage_size = 20
+    }
+  }
+
+  anti_affinity = true
+
+  labels = {
+    managedBy                = "terraform"
+    project                  = var.basename
+    "velotime.app/node-pool" = "replay"
+  }
+
+  // Keeps every other workload off the replay nodes, so the sizer can remove them as soon as replays stop.
+  // DaemonSets that should run here (Cilium does) need a matching toleration.
+  taint {
+    effect = "NoSchedule"
+    key    = "velotime.app/node-pool"
+    value  = "replay"
+  }
+
   ssh_keys = var.ssh_keys
 
   lifecycle {

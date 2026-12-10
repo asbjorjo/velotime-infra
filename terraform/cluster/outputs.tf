@@ -22,6 +22,11 @@ output "client_key" {
 }
 
 output "node_group_name" {
-  description = "Name of the worker node group; the cluster autoscaler's --nodes limits refer to it."
+  description = "Name of the default worker node group."
   value       = upcloud_kubernetes_node_group.group.name
+}
+
+output "replay_node_group_name" {
+  description = "Name of the replay node group, or null when the environment has none."
+  value       = one(upcloud_kubernetes_node_group.replay[*].name)
 }

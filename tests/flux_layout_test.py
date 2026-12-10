@@ -252,10 +252,16 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertFalse(any(
             resource["kind"] == "HorizontalPodAutoscaler" for resource in resources
         ))
-        # Post-renderers may only correct the WebUI ConfigMap (environment), never replicas or autoscaling.
+        # Post-renderers may only place the replay lanes on their node group, never change replicas or autoscaling.
         for renderer in release["spec"].get("postRenderers", []):
             for patch in renderer["kustomize"]["patches"]:
-                self.assertEqual({"kind": "ConfigMap", "name": "velotime-webui"}, patch["target"])
+                self.assertEqual(
+                    {"kind": "Deployment", "name": "velotime-module-(timing|statistics)-processor-replay"},
+                    patch["target"],
+                )
+                for op in yaml.safe_load(patch["patch"]):
+                    self.assertTrue(op["path"].startswith(("/spec/template/metadata/labels/", "/spec/template/spec/")))
+                    self.assertNotIn("replicas", op["path"])
         for name in ("webui", "module-timing-api", "module-facilities-api", "module-statistics-api"):
             self.assertEqual(values[name]["replicaCount"], 2, name)
 
@@ -647,10 +653,12 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assertNotIn(name, self.gates)
                 self.assertFalse((ROOT / self.CLUSTER / name).exists())
 
-    def test_development_runs_no_cluster_autoscaler(self):
-        self.assertNotIn("cluster-autoscaler", self.gates)
-        self.assertNotIn("cluster-autoscaler", self.components)
-        self.assertFalse((ROOT / self.CLUSTER / "cluster-autoscaler").exists())
+    def test_development_runs_no_replay_nodes(self):
+        self.assertNotIn("replay-nodes", self.gates)
+        self.assertNotIn("replay-nodes", self.components)
+        self.assertFalse((ROOT / self.CLUSTER / "replay-nodes").exists())
+        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+        self.assertNotIn("postRenderers", release["spec"])
 
     def test_development_runs_no_keda(self):
         self.assertNotIn("keda", self.components)
@@ -1236,7 +1244,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )
-    STANDALONE_ROOTS = ("cluster-autoscaler",)
+    STANDALONE_ROOTS = ("replay-nodes",)
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
@@ -1246,7 +1254,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
     test_development_runs_no_keda = None
-    test_development_runs_no_cluster_autoscaler = None
+    test_development_runs_no_replay_nodes = None
     test_development_runs_no_metrics_server_or_standalone_collectors = None
     test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
@@ -1264,7 +1272,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertNotEqual("Development", release["spec"]["values"]["webui"].get("environment", "Production"))
         # From VeloTimer 2.5.0 the chart defaults webui.environment to Production and trusts forwarded headers,
         # so production needs no post-renderer over the WebUI ConfigMap.
-        self.assertNotIn("postRenderers", release["spec"])
+        for renderer in release["spec"].get("postRenderers", []):
+            for patch in renderer["kustomize"]["patches"]:
+                self.assertNotEqual("ConfigMap", patch["target"]["kind"])
 
     def test_production_files_name_no_development_hosts_or_vault(self):
         for path in (ROOT / self.CLUSTER).rglob("*.yaml"):
@@ -1598,62 +1608,95 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             {"app.kubernetes.io/name": "metrics-server", "app.kubernetes.io/instance": "metrics-server"},
         )
 
-    def test_production_autoscales_the_default_node_group(self):
-        gate = self.gates["cluster-autoscaler"]["spec"]
+    def test_production_default_node_group_is_fixed(self):
+        cluster = (ROOT / "terraform/cluster/main.tf").read_text()
+        default = cluster[cluster.index('resource "upcloud_kubernetes_node_group" "group"'):
+                          cluster.index('resource "upcloud_kubernetes_node_group" "replay"')]
+        # Nothing autoscales the default group (owner, 2026-12-10): Terraform owns its size.
+        self.assertIn('name = "default"', default)
+        self.assertNotIn("ignore_changes", default)
+        self.assertIn("cluster_node_count        = 4", (ROOT / "terraform/environments/production.tfvars").read_text())
+        for name, resource in self.gates.items():
+            with self.subTest(gate=name):
+                self.assertNotIn("cluster-autoscaler", name)
+        self.assertFalse((ROOT / self.CLUSTER / "cluster-autoscaler").exists())
+
+    def test_production_replay_node_group_is_tainted_and_sized_from_zero(self):
+        cluster = (ROOT / "terraform/cluster/main.tf").read_text()
+        replay = cluster[cluster.index('resource "upcloud_kubernetes_node_group" "replay"'):]
+        replay = replay[:replay.index("\n}\n")]
+        self.assertIn('name    = "replay"', replay)
+        self.assertIn("count = var.replay_node_group ? 1 : 0", replay)
+        self.assertIn("node_count = 0", replay)
+        # The sizer owns the size after creation.
+        self.assertIn("ignore_changes = [node_count]", replay)
+        self.assertIn('"velotime.app/node-pool" = "replay"', replay)
+        self.assertRegex(replay, r'taint \{\s*effect = "NoSchedule"\s*key    = "velotime.app/node-pool"\s*value  = "replay"')
+        tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        self.assertRegex(tfvars, r"(?m)^cluster_replay_node_group\s*=\s*true$")
+        self.assertNotIn("cluster_replay_node_group", (ROOT / "terraform/environments/development.tfvars").read_text())
+
+    def test_production_replay_node_sizer(self):
+        gate = self.gates["replay-nodes"]["spec"]
         # Standalone: a missing token must not hold back a layer, and nothing depends on it.
         self.assertEqual(gate["dependsOn"], [{"name": "infrastructure"}])
-        self.assertNotIn("cluster-autoscaler", self.components)
+        self.assertTrue(gate["prune"])
+        self.assertNotIn("replay-nodes", self.components)
         for name, resource in self.gates.items():
             with self.subTest(dependant=name):
-                self.assertNotIn({"name": "cluster-autoscaler"}, resource["spec"].get("dependsOn", []))
-        self.assertEqual(
-            gate["healthChecks"],
-            [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "cluster-autoscaler", "namespace": "kube-system"}],
-        )
+                self.assertNotIn({"name": "replay-nodes"}, resource["spec"].get("dependsOn", []))
         resources = {(resource["kind"], resource["metadata"]["name"]): resource
-                     for resource in self.standalone_resources["cluster-autoscaler"]}
-        deployment = resources[("Deployment", "cluster-autoscaler")]
-        self.assertEqual(deployment["metadata"]["namespace"], "kube-system")
-        self.assertEqual(deployment["metadata"]["annotations"]["reloader.stakater.com/auto"], "true")
-        (container,) = deployment["spec"]["template"]["spec"]["containers"]
-        self.assertTrue(container["image"].startswith("ghcr.io/upcloudltd/autoscaler:v"))
-        # Four nodes is the measured floor; six caps the replay bursts. The group name matches terraform/cluster.
-        self.assertIn("--nodes=4:6:default", container["command"])
-        self.assertIn('name = "default"', (ROOT / "terraform/cluster/main.tf").read_text())
-        self.assertIn("ignore_changes = [node_count]", (ROOT / "terraform/cluster/main.tf").read_text())
-        env = {item["name"]: item["valueFrom"]["secretKeyRef"] for item in container["env"]}
-        self.assertEqual(env["UPCLOUD_CLUSTER_ID"], {"name": "upcloud-autoscaler", "key": "cluster-id"})
-        self.assertEqual(env["UPCLOUD_TOKEN"], {"name": "upcloud-autoscaler", "key": "token"})
-        secret = resources[("ExternalSecret", "upcloud-autoscaler")]
+                     for resource in self.standalone_resources["replay-nodes"]}
+        cronjob = resources[("CronJob", "replay-node-sizer")]
+        self.assertEqual(cronjob["metadata"]["namespace"], "kube-system")
+        self.assertEqual(cronjob["spec"]["concurrencyPolicy"], "Forbid")
+        pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "replay-node-sizer")
+        (container,) = pod["containers"]
+        env = {item["name"]: item for item in container["env"]}
+        self.assertEqual(env["NODE_GROUP"]["value"], "replay")
+        self.assertEqual(env["MAX_NODES"]["value"], "2")
+        self.assertEqual(env["UPCLOUD_CLUSTER_ID"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-replay-node-sizer", "key": "cluster-id"})
+        self.assertEqual(env["UPCLOUD_TOKEN"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-replay-node-sizer", "key": "token"})
+        script = resources[("ConfigMap", "replay-node-sizer-script")]
+        self.assertEqual(script["metadata"]["namespace"], "kube-system")
+        self.assertIn("size-replay-nodes.sh", script["data"])
+        (volume,) = [v for v in pod["volumes"] if "configMap" in v]
+        self.assertEqual(volume["configMap"]["name"], "replay-node-sizer-script")
+        secret = resources[("ExternalSecret", "upcloud-replay-node-sizer")]
         self.assertEqual(secret["metadata"]["namespace"], "kube-system")
         self.assertEqual(
             {item["secretKey"]: item["remoteRef"]["key"] for item in secret["spec"]["data"]},
             {"cluster-id": "upcloud-cluster-id", "token": "upcloud-autoscaler-token"},
         )
-        self.assertEqual(resources[("ServiceAccount", "cluster-autoscaler")]["metadata"]["namespace"], "kube-system")
+        pods_role = resources[("Role", "replay-node-sizer-pods")]
+        self.assertEqual(pods_role["metadata"]["namespace"], "velotime")
 
-    def test_production_overprovisioning_keeps_node_headroom(self):
-        resources = {(resource["kind"], resource["metadata"]["name"]): resource
-                     for resource in self.standalone_resources["cluster-autoscaler"]}
-        autoscaler = resources[("Deployment", "cluster-autoscaler")]["spec"]["template"]["spec"]["containers"][0]
-        cutoff = next(int(arg.split("=", 1)[1]) for arg in autoscaler["command"]
-                      if arg.startswith("--expendable-pods-priority-cutoff="))
-        priority = resources[("PriorityClass", "overprovisioning")]
-        # Below every real workload, but above the cutoff, so a preempted placeholder still triggers a scale-up.
-        self.assertLess(priority["value"], 0)
-        self.assertGreaterEqual(priority["value"], cutoff)
-        self.assertFalse(priority["globalDefault"])
-        placeholders = resources[("Deployment", "overprovisioning")]
-        spec = placeholders["spec"]["template"]["spec"]
-        self.assertEqual(spec["priorityClassName"], "overprovisioning")
-        # One per node at the four-node minimum; more would force the group to grow just to place them.
-        self.assertEqual(placeholders["spec"]["replicas"], 4)
-        self.assertIn("--nodes=4:6:default", autoscaler["command"])
-        (term,) = spec["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
-        self.assertEqual(term["topologyKey"], "kubernetes.io/hostname")
-        (container,) = spec["containers"]
-        # About 15% of a 4 GB node's allocatable memory.
-        self.assertEqual(container["resources"]["requests"]["memory"], "520Mi")
+    def test_production_replay_lanes_run_on_replay_nodes(self):
+        (renderer,) = self.release("velotime")["spec"]["postRenderers"]
+        (patch,) = renderer["kustomize"]["patches"]
+        self.assertEqual(patch["target"], {
+            "kind": "Deployment", "name": "velotime-module-(timing|statistics)-processor-replay",
+        })
+        ops = {op["path"]: op["value"] for op in yaml.safe_load(patch["patch"])}
+        selector = {"velotime.app/node-pool": "replay"}
+        # The label is what the sizer counts; the selector and toleration put the pods on the tainted group.
+        self.assertEqual(ops["/spec/template/metadata/labels/velotime.app~1node-pool"], "replay")
+        self.assertEqual(ops["/spec/template/spec/nodeSelector"], selector)
+        self.assertEqual(ops["/spec/template/spec/tolerations"], [
+            {"key": "velotime.app/node-pool", "operator": "Equal", "value": "replay", "effect": "NoSchedule"},
+        ])
+        sizer = next(resource for resource in self.standalone_resources["replay-nodes"]
+                     if resource["kind"] == "CronJob")
+        self.assertIn('SELECTOR="${SELECTOR:-velotime.app/node-pool=replay}"',
+                      (ROOT / self.CLUSTER / "replay-nodes/size-replay-nodes.sh").read_text())
+        self.assertEqual(sizer["metadata"]["name"], "replay-node-sizer")
+        # Node metrics also cover the replay nodes.
+        (collector,) = [r for r in self.node_resources if r["kind"] == "OpenTelemetryCollector"]
+        self.assertIn({"key": "velotime.app/node-pool", "operator": "Equal", "value": "replay",
+                       "effect": "NoSchedule"}, collector["spec"]["tolerations"])
 
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")

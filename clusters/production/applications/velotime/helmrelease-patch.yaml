@@ -8,6 +8,31 @@ spec:
   # The base keeps upgrade.remediation.retries: 3 with the default rollback, which is safe because releases
   # overlap under the expand/contract rule (VeloTimer production cluster plan, Part 2).
   timeout: 30m
+  # The Timing and Statistics replay lanes run only on the tainted `replay` node group (terraform/cluster), which the
+  # replay node sizer (clusters/production/replay-nodes) grows from 0 while their pods exist and empties again after.
+  # The label is what the sizer counts. A post-renderer rather than chart values: the chart has no nodeSelector or
+  # tolerations, and this works with every pinned release.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: velotime-module-(timing|statistics)-processor-replay
+            patch: |
+              - op: add
+                path: /spec/template/metadata/labels/velotime.app~1node-pool
+                value: replay
+              - op: add
+                path: /spec/template/spec/nodeSelector
+                value:
+                  velotime.app/node-pool: replay
+              - op: add
+                path: /spec/template/spec/tolerations
+                value:
+                  - key: velotime.app/node-pool
+                    operator: Equal
+                    value: replay
+                    effect: NoSchedule
   values:
     global:
       # No image tag: the chart from ocirepository.yaml names its own release's images.
@@ -116,7 +141,8 @@ spec:
     # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder
     # ran out of memory at 512Mi). The Statistics replay lane is also busy on CPU (~0.45 core per pod during a
     # replay): its CPU request keeps the scheduler from stacking replay pods onto one 2 vCPU node next to other work.
-    # Six replay pods at most request 3Gi in all; the node autoscaler adds a node when they don't fit.
+    # Six replay pods at most request 3Gi in all, on the replay node group (postRenderers above): the replay node
+    # sizer adds a second replay node when they don't fit on one.
     module-timing-processor:
       resources:
         requests:
