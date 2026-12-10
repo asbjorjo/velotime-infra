@@ -1,3 +1,4 @@
+import re
 import subprocess
 import tempfile
 import unittest
@@ -1346,6 +1347,21 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         external_dns = self.release("external-dns")
         self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
         self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me"])
+
+    def test_production_external_dns_leaves_the_zone_apexes_to_terraform(self):
+        # A zone apex cannot be a CNAME: Terraform owns the veloti.me and skati.me apex A records, so external-dns
+        # must skip both even when a route names them, while it keeps publishing veloti.me subdomains.
+        args = self.release("external-dns")["spec"]["values"]["extraArgs"]
+        include = re.compile(args["regex-domain-filter"])
+        exclude = re.compile(args["regex-domain-exclusion"])
+
+        def managed(name):
+            return not exclude.search(name) and bool(include.search(name))
+
+        for name in ("production.veloti.me", "auth.veloti.me", "api.veloti.me", "www.veloti.me"):
+            self.assertTrue(managed(name), name)
+        for name in ("veloti.me", "skati.me", "development.skati.me", "notveloti.me"):
+            self.assertFalse(managed(name), name)
         store = next(
             resource for resource in self.workloads["external-secrets-crs"]
             if resource["kind"] == "ClusterSecretStore"

@@ -2,8 +2,8 @@
 # /display/{slug}/basic. The v1 routes matched any letter case, while Gateway API path matches are case-sensitive, so
 # each rule lists the spellings screens are known to use. 302, not 301: screens and browsers cache a permanent
 # redirect, and the display slugs may still change.
-# Only production.veloti.me for now: external-dns publishes every HTTPRoute hostname, so adding veloti.me here
-# would take the apex away from v1. Add it together with the WebUI hostname at the v1 cut-over.
+# Only production.veloti.me for now. The veloti.me apex record belongs to Terraform (velotime_apex_ipv4) and
+# external-dns skips it; add veloti.me here together with the WebUI hostname at the v1 cut-over.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

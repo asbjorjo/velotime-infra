@@ -179,3 +179,15 @@ variable "skating_apex_ipv4" {
   description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. Update when UpCloud changes the load balancer's IP."
   type        = list(string)
 }
+
+variable "velotime_dns_zone" {
+  default     = "veloti.me"
+  description = "Azure DNS zone of the main VeloTime host (VeloTimer v1's domain until the cut-over)."
+  type        = string
+}
+
+variable "velotime_apex_ipv4" {
+  default     = []
+  description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. Update when UpCloud changes the gateway load balancer's IP."
+  type        = list(string)
+}

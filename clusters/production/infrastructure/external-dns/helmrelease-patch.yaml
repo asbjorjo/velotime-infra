@@ -6,8 +6,12 @@ metadata:
 spec:
   values:
     txtOwnerId: production
+    # Subdomains of veloti.me only. The zone apexes (skati.me, and veloti.me itself) cannot be CNAMEs: Terraform
+    # manages their A records (skating_apex_ipv4, velotime_apex_ipv4), so external-dns must not touch them even once
+    # veloti.me is on a route. The regex filter overrides domainFilters.
     domainFilters:
       - veloti.me
-    # skati.me is a zone apex: Terraform manages its A record (skating_apex_ipv4).
     extraArgs:
       azure-resource-group: velotime-rg-noe
+      regex-domain-filter: '(^|\.)veloti\.me$'
+      regex-domain-exclusion: '^veloti\.me$'
