@@ -1362,6 +1362,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             self.assertTrue(managed(name), name)
         for name in ("veloti.me", "skati.me", "development.skati.me", "notveloti.me"):
             self.assertFalse(managed(name), name)
+        # The exclusion also drops the veloti.me zone, which the Azure provider picks with the same filters, so the
+        # zone name filter has to select it.
+        self.assertEqual(args["zone-name-filter"], "veloti.me")
         store = next(
             resource for resource in self.workloads["external-secrets-crs"]
             if resource["kind"] == "ClusterSecretStore"
