@@ -218,66 +218,51 @@ root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
 
-### Production node autoscaling
+### Production replay nodes
 
-Production runs the Cluster Autoscaler on the `default` node group, between **4 and 6 nodes**
-(`--nodes=4:6:default` in [the Deployment](clusters/production/cluster-autoscaler/deployment.yaml)).
-UpCloud does not run an autoscaler for us and the upstream project has no UpCloud provider, so this is UpCloud's
-fork (`ghcr.io/upcloudltd/autoscaler`, manifests from `UpCloudLtd/autoscaler`
-`cluster-autoscaler/cloudprovider/upcloud/examples`; see the
-[UpCloud guide](https://upcloud.com/docs/guides/cluster-autoscaler/)). Development does not run it.
+Production has two UpCloud node groups (`terraform/cluster`):
 
-- It adds a node when pods cannot be scheduled. It decides from pod **requests**, not use, so requests must stay
-  realistic. A replay that KEDA scales out is the usual trigger.
-- It removes a node that has been unneeded for 10 minutes (and not within 10 minutes of a scale-up), draining it
-  first. PodDisruptionBudgets are honoured; pods with `emptyDir` volumes and kube-system pods without a PDB are
-  evicted too, so single-replica workloads restart once on another node.
-- It never scales up just to reach the minimum: the group's starting size comes from `cluster_node_count`.
-- Terraform ignores later `node_count` changes on the node group in both environments, so a changed
-  `cluster_node_count` no longer resizes an existing cluster. Change the `--nodes` limits instead, or resize by hand
-  with `upctl kubernetes nodegroup scale` or the console (the autoscaler may resize it again within its limits).
-- Each extra `CLOUDNATIVE-2xCPU-4GB` node costs about €0.022 an hour (€15 a month) plus its disk, so the cap of 6
-  bounds the extra spend at about €35 a month.
+- `default`: a **fixed 4** `CLOUDNATIVE-2xCPU-4GB` nodes (`cluster_node_count`). Nothing autoscales it; change
+  `cluster_node_count` and apply to resize it.
+- `replay`: **0 to 2** `CLOUDNATIVE-2xCPU-4GB` nodes, only while replay pods run. Its nodes carry the label and the
+  `NoSchedule` taint `velotime.app/node-pool=replay`, so only pods that select and tolerate it land there: the
+  Timing and Statistics replay lanes (`velotime-module-{timing,statistics}-processor-replay`, which KEDA scales from 0
+  on replay messages and background recomputes). A Flux post-renderer in
+  [the production HelmRelease patch](clusters/production/applications/velotime/helmrelease-patch.yaml) adds the
+  label, nodeSelector and toleration, so it works with every pinned chart. The node telemetry collector tolerates the
+  taint too. Development has no replay group (`cluster_replay_node_group` is unset).
 
-#### Node headroom (overprovisioning)
+UpCloud's Cluster Autoscaler fork cannot scale a group to or from zero (it rejects a `--nodes` minimum of 0 and has
+no node template for an empty group), so production runs a small sizer instead of it
+([replay-nodes](clusters/production/replay-nodes)): a CronJob in `kube-system` that runs
+[size-replay-nodes.sh](clusters/production/replay-nodes/size-replay-nodes.sh) once a minute and sets the group's
+size through the UpCloud API:
 
-The autoscaler only adds a node once a pod is already Pending, so without help nodes fill to 100% of their memory
-requests before a new one starts (a few minutes). [overprovisioning.yaml](clusters/production/cluster-autoscaler/overprovisioning.yaml)
-keeps about **15%** of each node's memory requests free:
+- replay pods (label `velotime.app/node-pool=replay`) exist and the group is empty: **1** node;
+- pods are `Unschedulable` while every replay node is Ready: **one more**, up to 2;
+- no replay pods for **5 minutes** (after KEDA's own cooldown): **0**.
 
-- Four `pause` placeholder pods (one per node, required anti-affinity) each request **520Mi**, about 15% of a
-  4 GB node's ~3.4 GiB allocatable, in PriorityClass `overprovisioning` (value **-1**).
-- Any real pod (priority 0 or higher) preempts a placeholder at once and schedules without waiting. The evicted
-  placeholder goes Pending; -1 is above the autoscaler's `--expendable-pods-priority-cutoff=-10`, so the autoscaler
-  adds a node for it and the headroom comes back. A placeholder at -10 or lower would be ignored.
-- The headroom is a reservation, not a hard per-node cap: Kubernetes has no setting that stops the scheduler at 80
-  or 85%. It holds per node while there are four nodes. Nodes added beyond four carry no placeholder, and at the
-  six-node cap a preempted placeholder stays Pending, so the last 15% is then used like before.
-- Cost: the placeholders take ~2 GiB of requests, so the autoscaler reaches a fifth node earlier than it would
-  without them (about €15 a month while it runs). Change the headroom with the placeholder memory request; keep
-  `replicas` at the `--nodes` minimum, because more would make the group grow just to place them.
+It never removes one node of two while replays run (UpCloud would choose which node goes), and it does nothing
+while the group is changing size. A new node takes a few minutes, so a replay starts that much later. Cost: about
+€0.022 an hour per replay node plus its disk, only while it exists.
 
-Check it with `kubectl -n overprovisioning get pods -o wide`: a Pending placeholder means the headroom is in use.
-
-It reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-autoscaler` Secret in `kube-system`, which an
-ExternalSecret fills from the vault:
+The sizer reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-replay-node-sizer` Secret in
+`kube-system`, which an ExternalSecret fills from the vault:
 
 - `upcloud-cluster-id`: written by `terraform/keyvault` from the cluster module.
-- `upcloud-autoscaler-token`: an UpCloud API token, **set by hand**, because the provider cannot create tokens.
-  Create it in the UpCloud console (API tokens) for a user that can manage Kubernetes clusters, limit it to the
-  cluster's NAT egress IP if you like, and store it with
+- `upcloud-autoscaler-token`: an UpCloud API token, **set by hand**, because the provider cannot create tokens (named
+  for the cluster autoscaler it was first made for). Create it in the UpCloud console (API tokens) for a user that
+  can manage Kubernetes clusters, limit it to the cluster's NAT egress IP if you like, and store it with
   `az keyvault secret set --vault-name velotime-production --name upcloud-autoscaler-token --file <file>`.
-  Tokens last at most 365 days: set a reminder to rotate it. Reloader restarts the autoscaler after the
-  ExternalSecret picks up a new value.
+  Tokens last at most 365 days: set a reminder to rotate it. Each run reads the Secret afresh.
 
 It is a standalone root Flux Kustomization that waits for the infrastructure layer and has no dependants, so a
-missing or expired token fails only `cluster-autoscaler` and never holds back the layers. On first rollout the
-Terraform apply writes `upcloud-cluster-id`; set the token before or after, and the ExternalSecret picks it up
-within the hour (or at once with `kubectl -n kube-system annotate externalsecret upcloud-autoscaler
-force-sync=$(date +%s) --overwrite`).
+missing or expired token fails only the sizer's Jobs and never holds back the layers. Without a working sizer the
+replay pods stay Pending; scale the group by hand with `upctl kubernetes nodegroup scale` or the console.
 
-Check it with `kubectl -n kube-system logs deploy/cluster-autoscaler` and
-`kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml`.
+Check it with `kubectl -n kube-system logs job/<latest replay-node-sizer job>` (each run logs the group size and the
+replay pods it saw), `kubectl get nodes -l velotime.app/node-pool=replay` and
+`kubectl -n kube-system get configmap replay-node-sizer-state -o yaml` (the idle clock).
 
 ### Azure Key Vault (`terraform/keyvault`)
 

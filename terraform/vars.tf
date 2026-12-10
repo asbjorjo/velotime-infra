@@ -38,6 +38,18 @@ variable "cluster_node_count" {
   type        = number
 }
 
+variable "cluster_replay_node_plan" {
+  default     = "CLOUDNATIVE-2xCPU-4GB"
+  description = "UpCloud plan for the replay worker nodes."
+  type        = string
+}
+
+variable "cluster_replay_node_group" {
+  default     = false
+  description = "Create the tainted replay node group, sized by the replay node sizer (production only)."
+  type        = bool
+}
+
 variable "cache_plan" {
   default     = "1x1xCPU-1GB"
   description = "UpCloud plan for the cache instance."

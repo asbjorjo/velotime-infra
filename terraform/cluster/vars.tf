@@ -26,6 +26,18 @@ variable "node_plan" {
   type        = string
 }
 
+variable "replay_node_plan" {
+  default     = "CLOUDNATIVE-2xCPU-4GB"
+  description = "UpCloud plan for the replay worker nodes."
+  type        = string
+}
+
+variable "replay_node_group" {
+  default     = false
+  description = "Create the tainted replay node group, sized by the replay node sizer (production only)."
+  type        = bool
+}
+
 variable "store_kubeconfig" {
   default     = true
   description = "If set to `true`, store kubeconfig as a file with `local_file` to module path."

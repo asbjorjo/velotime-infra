@@ -23,3 +23,6 @@ database_keycloak_pool_size = 10
 skating_apex_ipv4 = ["145.225.93.61"]
 # veloti.me apex A record: the same gateway load balancer since the v1 cut-over (VeloTimer v1 was 51.120.98.195).
 velotime_apex_ipv4 = ["145.225.93.61"]
+# Replay node group: 0 nodes while idle, up to 2 while Timing/Statistics replay pods run (clusters/production/replay-nodes).
+cluster_replay_node_group = true
+cluster_replay_node_plan  = "CLOUDNATIVE-2xCPU-4GB"

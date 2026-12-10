@@ -178,6 +178,6 @@ variable "agent_token_listen_connection_string" {
 }
 
 variable "kubernetes_cluster_id" {
-  description = "UUID of the UKS cluster, stored in the vault as upcloud-cluster-id for the production cluster autoscaler."
+  description = "UUID of the UKS cluster, stored in the vault as upcloud-cluster-id for the production replay node sizer."
   type        = string
 }

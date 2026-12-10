@@ -8,4 +8,4 @@ resources:
   - database-opentelemetry-collector/flux-kustomization.yaml
   - node-telemetry-collector/flux-kustomization.yaml
   - cluster-telemetry-collector/flux-kustomization.yaml
-  - cluster-autoscaler/flux-kustomization.yaml
+  - replay-nodes/flux-kustomization.yaml
