@@ -15,3 +15,7 @@ spec:
       azure-resource-group: velotime-rg-noe
       regex-domain-filter: '(^|\.)veloti\.me$'
       regex-domain-exclusion: '^veloti\.me$'
+      # The domain filters also pick the Azure DNS zones, and the exclusion drops the zone named veloti.me itself, so
+      # without this every veloti.me change logs "a suitable Azure DNS zone was not found". The zone name filter
+      # selects the zone on its own; records in it still pass through the regex filters above.
+      zone-name-filter: veloti.me
