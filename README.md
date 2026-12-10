@@ -586,8 +586,8 @@ clusters, plus production-only checks. The differences:
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
   migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
 - **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
-  to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/display/rekorder/basic`, and
-  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/display/200/basic` and `/display/runde/basic`. Gateway
+  to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/d/rekorder/b`, and
+  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/d/200/b` and `/d/runde/b`. Gateway
   API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
   exist. The route names `veloti.me`, where v1 screens point, and `production.veloti.me`.
 - **`www.veloti.me`.** `applications/velotime/www-redirect.yaml` sends every `www.veloti.me` request to

@@ -1,5 +1,5 @@
 # VeloTimer v1 info screens (Razor Pages /InfoScreen/...) moved to the Displays module's basic (no-JS) screens at
-# /display/{slug}/basic. The v1 routes matched any letter case, while Gateway API path matches are case-sensitive, so
+# /d/{slug}/b (short addresses; the app also redirects the earlier /display/{slug}/basic). The v1 routes matched any letter case, while Gateway API path matches are case-sensitive, so
 # each rule lists the spellings screens are known to use. 302, not 301: screens and browsers cache a permanent
 # redirect, and the display slugs may still change.
 # v1 screens ask for veloti.me; production.veloti.me matches the WebUI route. The veloti.me apex record belongs to
@@ -37,7 +37,7 @@ spec:
             scheme: https
             path:
               type: ReplaceFullPath
-              replaceFullPath: /display/rekorder/basic
+              replaceFullPath: /d/rekorder/b
             statusCode: 302
     # Lap times for one statistics item: /InfoScreen/LapTimes/{track}/{label}.
     - matches:
@@ -65,7 +65,7 @@ spec:
             scheme: https
             path:
               type: ReplaceFullPath
-              replaceFullPath: /display/200/basic
+              replaceFullPath: /d/200/b
             statusCode: 302
     - matches:
         - path:
@@ -92,5 +92,5 @@ spec:
             scheme: https
             path:
               type: ReplaceFullPath
-              replaceFullPath: /display/runde/basic
+              replaceFullPath: /d/runde/b
             statusCode: 302

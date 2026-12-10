@@ -1462,10 +1462,10 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             for match in rule["matches"]:
                 self.assertEqual(match["path"]["type"], "PathPrefix")
                 targets[match["path"]["value"]] = path["replaceFullPath"]
-        self.assertEqual(targets["/InfoScreen/Records"], "/display/rekorder/basic")
-        self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/display/200/basic")
-        self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/display/runde/basic")
-        self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/display/200/basic")
+        self.assertEqual(targets["/InfoScreen/Records"], "/d/rekorder/b")
+        self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/d/200/b")
+        self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/d/runde/b")
+        self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/d/200/b")
 
     def test_production_realm_redirects_and_audience(self):
         realm = next(
