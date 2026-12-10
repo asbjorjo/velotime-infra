@@ -850,7 +850,7 @@ class FluxLayoutTests(unittest.TestCase):
             "namespace": "velotime-instrumentation",
         }])
 
-    def test_development_load_balancer_drops_frozen_nodes_quickly(self):
+    def test_load_balancer_drops_frozen_nodes_quickly(self):
         # Frozen-node routing (2026-12-10): externalTrafficPolicy Local gives the gateway Service a healthCheckNodePort,
         # and the UpCloud CCM health-checks it over HTTP only while health_check_type and health_check_url stay unset.
         cilium = next(r for r in self.workloads["cilium"] if r["kind"] == "HelmRelease")
@@ -1282,8 +1282,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines = None
     test_development_webui_keeps_the_development_environment = None
-    # Development first; production gets the same load balancer health check once development shows it working.
-    test_development_load_balancer_drops_frozen_nodes_quickly = None
 
     def release(self, component):
         return next(
