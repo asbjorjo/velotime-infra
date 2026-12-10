@@ -1476,6 +1476,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/d/200/b")
         self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/d/runde/b")
         self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/d/200/b")
+        # v1 also took the track id in place of its slug.
+        self.assertEqual(targets["/InfoScreen/LapTimes/1/200m"], "/d/200/b")
+        self.assertEqual(targets["/infoscreen/laptimes/1/Runde"], "/d/runde/b")
 
     def test_production_realm_redirects_and_audience(self):
         realm = next(
