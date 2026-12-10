@@ -1616,7 +1616,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )
         config = collector["spec"]["config"]
         self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
-            "key": "deployment.environment", "value": "production", "action": "upsert",
+            "key": "deployment.environment.name", "value": "production", "action": "upsert",
         }])
         for name, pipeline in config["service"]["pipelines"].items():
             with self.subTest(pipeline=name):
