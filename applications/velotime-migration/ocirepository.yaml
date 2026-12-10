@@ -11,7 +11,7 @@ spec:
   # VeloTimer branch replace this source with a GitRepository in their overlay.
   url: oci://ghcr.io/asbjorjo/charts/velotime-migration
   ref:
-    tag: 2.6.0
+    tag: 2.6.1
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
