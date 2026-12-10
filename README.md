@@ -590,6 +590,9 @@ clusters, plus production-only checks. The differences:
   `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/display/200/basic` and `/display/runde/basic`. Gateway
   API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
   exist. The route names `veloti.me`, where v1 screens point, and `production.veloti.me`.
+- **`www.veloti.me`.** `applications/velotime/www-redirect.yaml` sends every `www.veloti.me` request to
+  `https://veloti.me` with a 301, keeping the path and query. external-dns publishes the `www` record from that route
+  (it only skips the bare `veloti.me`), and the certificate validates `www.veloti.me` over DNS-01 with the apex.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment.name=production` on every signal (development upserts `development`), and the node, cluster and database collectors export

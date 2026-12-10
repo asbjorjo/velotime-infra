@@ -1416,6 +1416,28 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
             self.assertIn(azure[field][2:-1], variables)
 
+    def test_production_redirects_www_to_the_apex(self):
+        route = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "www-redirect"
+        )
+        self.assertEqual(route["spec"]["hostnames"], ["www.veloti.me"])
+        self.assertEqual(
+            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+        )
+        # One catch-all rule; no path filter, so the path and query carry over.
+        (rule,) = route["spec"]["rules"]
+        self.assertNotIn("matches", rule)
+        (redirect,) = rule["filters"]
+        self.assertEqual(redirect["type"], "RequestRedirect")
+        self.assertEqual(
+            redirect["requestRedirect"], {"scheme": "https", "hostname": "veloti.me", "statusCode": 301},
+        )
+        certificate = next(
+            resource for resource in self.workloads["gateway"] if resource["kind"] == "Certificate"
+        )
+        self.assertIn("www.veloti.me", certificate["spec"]["dnsNames"])
+
     def test_production_redirects_v1_info_screens_to_basic_displays(self):
         route = next(
             resource for resource in self.workloads["velotime"]
