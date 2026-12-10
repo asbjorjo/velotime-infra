@@ -39,26 +39,45 @@ spec:
               type: ReplaceFullPath
               replaceFullPath: /d/rekorder/b
             statusCode: 302
-    # Lap times for one statistics item: /InfoScreen/LapTimes/{track}/{label}.
+    # Lap times for one statistics item: /InfoScreen/LapTimes/{track}/{label}, where {track} is the slug
+    # sola-arena or the track id 1.
     - matches:
         - path:
             type: PathPrefix
             value: /InfoScreen/LapTimes/sola-arena/200m
         - path:
             type: PathPrefix
+            value: /InfoScreen/LapTimes/1/200m
+        - path:
+            type: PathPrefix
             value: /InfoScreen/Laptimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/Laptimes/1/200m
         - path:
             type: PathPrefix
             value: /InfoScreen/laptimes/sola-arena/200m
         - path:
             type: PathPrefix
+            value: /InfoScreen/laptimes/1/200m
+        - path:
+            type: PathPrefix
             value: /infoscreen/LapTimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /infoscreen/LapTimes/1/200m
         - path:
             type: PathPrefix
             value: /infoscreen/Laptimes/sola-arena/200m
         - path:
             type: PathPrefix
+            value: /infoscreen/Laptimes/1/200m
+        - path:
+            type: PathPrefix
             value: /infoscreen/laptimes/sola-arena/200m
+        - path:
+            type: PathPrefix
+            value: /infoscreen/laptimes/1/200m
       filters:
         - type: RequestRedirect
           requestRedirect:
@@ -73,19 +92,37 @@ spec:
             value: /InfoScreen/LapTimes/sola-arena/Runde
         - path:
             type: PathPrefix
+            value: /InfoScreen/LapTimes/1/Runde
+        - path:
+            type: PathPrefix
             value: /InfoScreen/Laptimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /InfoScreen/Laptimes/1/Runde
         - path:
             type: PathPrefix
             value: /InfoScreen/laptimes/sola-arena/Runde
         - path:
             type: PathPrefix
+            value: /InfoScreen/laptimes/1/Runde
+        - path:
+            type: PathPrefix
             value: /infoscreen/LapTimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /infoscreen/LapTimes/1/Runde
         - path:
             type: PathPrefix
             value: /infoscreen/Laptimes/sola-arena/Runde
         - path:
             type: PathPrefix
+            value: /infoscreen/Laptimes/1/Runde
+        - path:
+            type: PathPrefix
             value: /infoscreen/laptimes/sola-arena/Runde
+        - path:
+            type: PathPrefix
+            value: /infoscreen/laptimes/1/Runde
       filters:
         - type: RequestRedirect
           requestRedirect:

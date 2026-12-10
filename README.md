@@ -572,7 +572,7 @@ clusters, plus production-only checks. The differences:
   migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
 - **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
   to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/d/rekorder/b`, and
-  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/d/200/b` and `/d/runde/b`. Gateway
+  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` (also with track id `1` in place of `sola-arena`) to `/d/200/b` and `/d/runde/b`. Gateway
   API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
   exist. The route names `veloti.me`, where v1 screens point, and `production.veloti.me`.
 - **`www.veloti.me`.** `applications/velotime/www-redirect.yaml` sends every `www.veloti.me` request to
