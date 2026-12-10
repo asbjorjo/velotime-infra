@@ -3,13 +3,16 @@
   value: velotime.webui
 - op: add
   path: /spec/realm/clients/0/rootUrl
-  value: https://production.veloti.me
+  value: https://veloti.me
 - op: add
   path: /spec/realm/clients/0/baseUrl
-  value: https://production.veloti.me
+  value: https://veloti.me
 - op: add
   path: /spec/realm/clients/0/redirectUris
   value:
+    # veloti.me, the main host from the v1 cut-over; production.veloti.me still serves the same WebUI.
+    - https://veloti.me/signin-oidc
+    - https://veloti.me/signout-callback-oidc
     - https://production.veloti.me/signin-oidc
     - https://production.veloti.me/signout-callback-oidc
     # The skating host of the same WebUI (multi-sport plan, default sport per host).
@@ -18,6 +21,7 @@
 - op: add
   path: /spec/realm/clients/0/webOrigins
   value:
+    - https://veloti.me
     - https://production.veloti.me
     - https://skati.me
 - op: test

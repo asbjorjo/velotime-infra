@@ -1324,7 +1324,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "skati.me"},
         )
         values = self.release("velotime")["spec"]["values"]
-        self.assertEqual(values["webui"]["httpRoute"]["hostnames"], [self.WEBUI_HOST])
+        self.assertEqual(values["webui"]["httpRoute"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
         # skati.me opens the same WebUI on long track skating (VeloTimer docs/multi-sport-plan.md): the chart renders
         # its route from webui.sportHosts, so the overlay no longer carries a hand-made one with the same name.
         self.assertEqual(
@@ -1371,9 +1371,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             "https://velotime-production.vault.azure.net",
         )
 
-    def test_production_validates_veloti_me_over_dns01_without_publishing_it(self):
-        # veloti.me is on the certificate ahead of the v1 cut-over, but no route or listener names it, so
-        # external-dns never touches its record. HTTP-01 cannot reach it, so only veloti.me uses DNS-01.
+    def test_production_validates_veloti_me_over_dns01(self):
+        # veloti.me was on the certificate ahead of the v1 cut-over, while its record still pointed at v1, so HTTP-01
+        # could not reach it and only veloti.me (and www) use DNS-01. Terraform owns the apex record since.
         issuer = next(
             resource for resource in self.workloads["cert-manager-issuer"]
             if resource["kind"] == "ClusterIssuer"
@@ -1416,26 +1416,14 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
             self.assertIn(azure[field][2:-1], variables)
 
-        hostnames = [
-            hostname
-            for resources in self.workloads.values() for resource in resources
-            if resource["kind"] in ("HTTPRoute", "Gateway")
-            for hostname in resource["spec"].get("hostnames", [])
-            + [listener.get("hostname") for listener in resource["spec"].get("listeners", [])]
-        ]
-        self.assertNotIn("veloti.me", hostnames)
-        for resource in self.workloads["velotime"]:
-            if resource["kind"] == "HelmRelease":
-                self.assertNotIn("'veloti.me'", repr(resource["spec"]["values"]))
-
     def test_production_redirects_v1_info_screens_to_basic_displays(self):
         route = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HTTPRoute"
             and resource["metadata"]["name"] == "legacy-info-screen-redirects"
         )
-        # veloti.me still serves v1: external-dns would move it here if a route named it.
-        self.assertEqual(route["spec"]["hostnames"], [self.WEBUI_HOST])
+        # v1 screens ask for veloti.me, served here since the cut-over.
+        self.assertEqual(route["spec"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
         self.assertEqual(
             route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
         )
@@ -1461,15 +1449,17 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )["spec"]["realm"]
         webui = next(client for client in realm["clients"] if client["clientId"] == "velotime.webui")
         origin = f"https://{self.WEBUI_HOST}"
-        self.assertEqual(webui["rootUrl"], origin)
+        main = "https://veloti.me"
+        self.assertEqual(webui["rootUrl"], main)
         skating = "https://skati.me"
         self.assertEqual(
             webui["redirectUris"], [
+                f"{main}/signin-oidc", f"{main}/signout-callback-oidc",
                 f"{origin}/signin-oidc", f"{origin}/signout-callback-oidc",
                 f"{skating}/signin-oidc", f"{skating}/signout-callback-oidc",
             ],
         )
-        self.assertEqual(webui["webOrigins"], [origin, skating])
+        self.assertEqual(webui["webOrigins"], [main, origin, skating])
         mapper = realm["clientScopes"][0]["protocolMappers"][0]
         self.assertEqual(mapper["config"]["included.custom.audience"], origin)
 

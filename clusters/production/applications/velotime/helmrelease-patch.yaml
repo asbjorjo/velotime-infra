@@ -163,8 +163,11 @@ spec:
           memory: 384Mi
         limits:
           memory: 1Gi
+      # veloti.me is accepted ahead of the v1 cut-over, which moves its Terraform-owned apex A record
+      # (velotime_apex_ipv4; production external-dns skips it). production.veloti.me keeps working.
       httpRoute:
         hostnames:
+          - veloti.me
           - production.veloti.me
       # skati.me opens on long track skating: its own HTTPRoute sets X-VeloTime-Sport (multi-sport plan).
       # Production external-dns ignores skati.me; Terraform manages the apex A record (skating_apex_ipv4).
