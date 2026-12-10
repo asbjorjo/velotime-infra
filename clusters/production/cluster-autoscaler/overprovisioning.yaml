@@ -70,9 +70,10 @@ spec:
             # Memory is the headroom. CPU is a token amount: the cluster runs short of memory, not CPU.
             requests:
               cpu: 10m
-              memory: 520Mi
+              memory: 768Mi
             limits:
-              memory: 520Mi
+              cpu: 10m
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
