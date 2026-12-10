@@ -1,3 +1,4 @@
+import json
 import re
 import subprocess
 import tempfile
@@ -849,6 +850,27 @@ class FluxLayoutTests(unittest.TestCase):
             "namespace": "velotime-instrumentation",
         }])
 
+    def test_development_load_balancer_drops_frozen_nodes_quickly(self):
+        # Frozen-node routing (2026-12-10): externalTrafficPolicy Local gives the gateway Service a healthCheckNodePort,
+        # and the UpCloud CCM health-checks it over HTTP only while health_check_type and health_check_url stay unset.
+        cilium = next(r for r in self.workloads["cilium"] if r["kind"] == "HelmRelease")
+        self.assertEqual("Local", cilium["spec"]["values"]["gatewayAPI"]["externalTrafficPolicy"])
+        self.assertTrue(cilium["spec"]["values"]["gatewayAPI"]["enabled"])
+        gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
+        config = json.loads(
+            gateway["spec"]["infrastructure"]["annotations"]["service.beta.kubernetes.io/upcloud-load-balancer-config"]
+        )
+        listeners = [listener["name"] for listener in gateway["spec"]["listeners"]]
+        self.assertEqual(listeners, [backend["name"] for backend in config["backends"]])
+        for backend in config["backends"]:
+            with self.subTest(backend=backend["name"]):
+                properties = backend["properties"]
+                self.assertNotIn("health_check_type", properties)
+                self.assertNotIn("health_check_url", properties)
+                self.assertEqual((3, 2, 2), (properties["health_check_interval"], properties["health_check_fall"],
+                                             properties["health_check_rise"]))
+                self.assertEqual((10, 3600), (properties["timeout_server"], properties["timeout_tunnel"]))
+
     def test_gateway_checks_current_accepted_and_programmed_conditions(self):
         checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
         gateway_check = next(check for check in checks if check["kind"] == "Gateway")
@@ -1260,6 +1282,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
     test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines = None
     test_development_webui_keeps_the_development_environment = None
+    # Development first; production gets the same load balancer health check once development shows it working.
+    test_development_load_balancer_drops_frozen_nodes_quickly = None
 
     def release(self, component):
         return next(
