@@ -8,32 +8,21 @@ spec:
   # The base keeps upgrade.remediation.retries: 3 with the default rollback, which is safe because releases
   # overlap under the expand/contract rule (VeloTimer production cluster plan, Part 2).
   timeout: 30m
-  # VeloTime charts up to 2.4.0 hardcode ASPNETCORE_ENVIRONMENT=Development in the WebUI ConfigMap, which shows the
-  # developer exception page to visitors. Production runs the WebUI as Production. TLS ends at the gateway, so the
-  # WebUI must trust X-Forwarded-Proto to build https sign-in redirects outside Development (the Development
-  # environment forced the scheme). From the release that defaults webui.environment to Production (VeloTimer
-  # 2.5.0) the chart sets all three itself, and this post-renderer can go.
-  postRenderers:
-    - kustomize:
-        patches:
-          - target:
-              kind: ConfigMap
-              name: velotime-webui
-            patch: |
-              - op: replace
-                path: /data/ASPNETCORE_ENVIRONMENT
-                value: Production
-              - op: replace
-                path: /data/DOTNET_ENVIRONMENT
-                value: Production
-              - op: add
-                path: /data/ASPNETCORE_FORWARDEDHEADERS_ENABLED
-                value: "true"
   values:
     global:
       # No image tag: the chart from ocirepository.yaml names its own release's images.
       oidcAudience: https://production.veloti.me
       oidcAuthority: https://auth.veloti.me/
+      # Third-party libraries (ASP.NET Core, EF Core, HttpClient, Service Bus, ...) log warnings and errors only;
+      # VeloTime's own categories keep Information. Microsoft.Hosting.Lifetime needs its own entry because the
+      # services' appsettings.json set it to Information. Rendered as Logging__LogLevel__* env vars on every
+      # container; needs a VeloTime chart with global.logging (older charts ignore the key). Development keeps
+      # the appsettings.json levels.
+      logging:
+        logLevel:
+          Default: Warning
+          Microsoft.Hosting.Lifetime: Warning
+          VeloTime: Information
     # Every HTTP service runs 2 replicas, so rollouts and node drains always leave one ready (VeloTimer production
     # cluster plan, Part 2; the chart adds a PodDisruptionBudget above 1 replica). CPU stays at the chart's 50m; the
     # 5m CPU trims are a development-only fit for its two 1 vCPU nodes.
@@ -80,11 +69,12 @@ spec:
     # host: the BFF serves /api/statistics there. The Swagger UI stays a development aid.
     module-statistics-api:
       replicaCount: 2
+      # Raised from 320Mi/768Mi on 2026-12-09, above the other busier APIs.
       resources:
         requests:
-          memory: 320Mi
+          memory: 512Mi
         limits:
-          memory: 768Mi
+          memory: 1Gi
       openApi:
         enabled: false
       httpRoute:
@@ -123,10 +113,10 @@ spec:
           memory: 512Mi
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
-    # The Timing replay lane inherits the processor's 256Mi/512Mi. The Statistics replay lane is smaller than the
-    # live processor in memory but busy on CPU (~0.45 core per pod during a replay): its CPU request keeps the
-    # scheduler from stacking replay pods onto one 2 vCPU node next to other work. Three replay pods request 750m CPU
-    # and 768Mi in all, which fits beside everything else on the five 2 vCPU / 4 GB nodes.
+    # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder
+    # ran out of memory at 512Mi). The Statistics replay lane is also busy on CPU (~0.45 core per pod during a
+    # replay): its CPU request keeps the scheduler from stacking replay pods onto one 2 vCPU node next to other work.
+    # Six replay pods at most request 3Gi in all; the node autoscaler adds a node when they don't fit.
     module-timing-processor:
       resources:
         requests:
@@ -137,6 +127,16 @@ spec:
         autoscaling:
           enabled: true
           maxReplicas: 3
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 1Gi
+    # The Statistics replay lane is also the background recompute lane (VeloTimer production cluster plan, Part 3):
+    # it takes configuration, admin, migration and replay recomputes, and KEDA also scales it on those due requests
+    # in statistics.recompute_request (VELOTIMEDB_URI from the module-statistics-processor Secret). The chart then
+    # sets the live processor to claim live passings only, so a full-history recompute never delays riders on track.
+    # Needs a VeloTime tag with replay.autoscaling.database; older charts ignore the key.
     module-statistics-processor:
       resources:
         requests:
@@ -147,12 +147,14 @@ spec:
         autoscaling:
           enabled: true
           maxReplicas: 3
+          database:
+            enabled: true
         resources:
           requests:
             cpu: 250m
-            memory: 256Mi
-          limits:
             memory: 512Mi
+          limits:
+            memory: 1Gi
     webui:
       replicaCount: 2
       # Blazor Server circuits keep per-user state, so the WebUI gets the most headroom.

@@ -27,7 +27,7 @@ Each deployment job's GitHub Environment is used as the state bucket name and se
 
 The core Terraform files define the environment basename, zone, network, and resource plans. The Flux bootstrap files define the environment selected for Flux synchronization and the bootstrap revision. Add matching files in both locations before deploying a new environment.
 
-PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Development configures `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Production configures `rdb.standard.2CPU-8GB`, one node, 50 GiB of storage, and the `regular` backup tier (15-day point-in-time recovery), with four `CLOUDNATIVE-2xCPU-4GB` worker nodes (the fourth keeps two replicas of every service schedulable while one node is drained for an upgrade). Production's database maintenance window is Monday 23:00 UTC (`database_maintenance_window_dow`/`_time`), which is 00:00 Oslo on Tuesday in winter and 01:00 in summer; development keeps UpCloud's default. `termination_protection` covers the database and cache as well as the Key Vault. Review an environment-specific plan before applying this migration to an existing database.
+PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Development configures `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Production configures `rdb.standard.2CPU-8GB`, one node, 100 GiB of storage, and the `regular` backup tier (15-day point-in-time recovery), with four `CLOUDNATIVE-2xCPU-4GB` worker nodes (the fourth keeps two replicas of every service schedulable while one node is drained for an upgrade). Production's database maintenance window is Monday 23:00 UTC (`database_maintenance_window_dow`/`_time`), which is 00:00 Oslo on Tuesday in winter and 01:00 in summer; development keeps UpCloud's default. `termination_protection` covers the database and cache as well as the Key Vault. Review an environment-specific plan before applying this migration to an existing database.
 
 ### Environment Configuration
 
@@ -198,7 +198,7 @@ and collect metrics only; neither collects container logs.
   non-root user.
 
 Both send OTLP to the existing `telemetry-collector.velotime-instrumentation`
-service, which upserts `deployment.environment=production`. Requests and limits
+service, which upserts `deployment.environment.name=production`. Requests and limits
 are set per Collector (256 MiB request, 512 MiB limit).
 
 The kubeletstats receiver authenticates with its service-account token but skips
@@ -217,6 +217,67 @@ To roll back, revert or remove the two standalone entries from the production
 root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
+
+### Production node autoscaling
+
+Production runs the Cluster Autoscaler on the `default` node group, between **4 and 6 nodes**
+(`--nodes=4:6:default` in [the Deployment](clusters/production/cluster-autoscaler/deployment.yaml)).
+UpCloud does not run an autoscaler for us and the upstream project has no UpCloud provider, so this is UpCloud's
+fork (`ghcr.io/upcloudltd/autoscaler`, manifests from `UpCloudLtd/autoscaler`
+`cluster-autoscaler/cloudprovider/upcloud/examples`; see the
+[UpCloud guide](https://upcloud.com/docs/guides/cluster-autoscaler/)). Development does not run it.
+
+- It adds a node when pods cannot be scheduled. It decides from pod **requests**, not use, so requests must stay
+  realistic. A replay that KEDA scales out is the usual trigger.
+- It removes a node that has been unneeded for 10 minutes (and not within 10 minutes of a scale-up), draining it
+  first. PodDisruptionBudgets are honoured; pods with `emptyDir` volumes and kube-system pods without a PDB are
+  evicted too, so single-replica workloads restart once on another node.
+- It never scales up just to reach the minimum: the group's starting size comes from `cluster_node_count`.
+- Terraform ignores later `node_count` changes on the node group in both environments, so a changed
+  `cluster_node_count` no longer resizes an existing cluster. Change the `--nodes` limits instead, or resize by hand
+  with `upctl kubernetes nodegroup scale` or the console (the autoscaler may resize it again within its limits).
+- Each extra `CLOUDNATIVE-2xCPU-4GB` node costs about €0.022 an hour (€15 a month) plus its disk, so the cap of 6
+  bounds the extra spend at about €35 a month.
+
+#### Node headroom (overprovisioning)
+
+The autoscaler only adds a node once a pod is already Pending, so without help nodes fill to 100% of their memory
+requests before a new one starts (a few minutes). [overprovisioning.yaml](clusters/production/cluster-autoscaler/overprovisioning.yaml)
+keeps about **15%** of each node's memory requests free:
+
+- Four `pause` placeholder pods (one per node, required anti-affinity) each request **520Mi**, about 15% of a
+  4 GB node's ~3.4 GiB allocatable, in PriorityClass `overprovisioning` (value **-1**).
+- Any real pod (priority 0 or higher) preempts a placeholder at once and schedules without waiting. The evicted
+  placeholder goes Pending; -1 is above the autoscaler's `--expendable-pods-priority-cutoff=-10`, so the autoscaler
+  adds a node for it and the headroom comes back. A placeholder at -10 or lower would be ignored.
+- The headroom is a reservation, not a hard per-node cap: Kubernetes has no setting that stops the scheduler at 80
+  or 85%. It holds per node while there are four nodes. Nodes added beyond four carry no placeholder, and at the
+  six-node cap a preempted placeholder stays Pending, so the last 15% is then used like before.
+- Cost: the placeholders take ~2 GiB of requests, so the autoscaler reaches a fifth node earlier than it would
+  without them (about €15 a month while it runs). Change the headroom with the placeholder memory request; keep
+  `replicas` at the `--nodes` minimum, because more would make the group grow just to place them.
+
+Check it with `kubectl -n overprovisioning get pods -o wide`: a Pending placeholder means the headroom is in use.
+
+It reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-autoscaler` Secret in `kube-system`, which an
+ExternalSecret fills from the vault:
+
+- `upcloud-cluster-id`: written by `terraform/keyvault` from the cluster module.
+- `upcloud-autoscaler-token`: an UpCloud API token, **set by hand**, because the provider cannot create tokens.
+  Create it in the UpCloud console (API tokens) for a user that can manage Kubernetes clusters, limit it to the
+  cluster's NAT egress IP if you like, and store it with
+  `az keyvault secret set --vault-name velotime-production --name upcloud-autoscaler-token --file <file>`.
+  Tokens last at most 365 days: set a reminder to rotate it. Reloader restarts the autoscaler after the
+  ExternalSecret picks up a new value.
+
+It is a standalone root Flux Kustomization that waits for the infrastructure layer and has no dependants, so a
+missing or expired token fails only `cluster-autoscaler` and never holds back the layers. On first rollout the
+Terraform apply writes `upcloud-cluster-id`; set the token before or after, and the ExternalSecret picks it up
+within the hour (or at once with `kubectl -n kube-system annotate externalsecret upcloud-autoscaler
+force-sync=$(date +%s) --overwrite`).
+
+Check it with `kubectl -n kube-system logs deploy/cluster-autoscaler` and
+`kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml`.
 
 ### Azure Key Vault (`terraform/keyvault`)
 
@@ -241,7 +302,7 @@ installing or upgrading the chart.
 #### Backing up operator-managed secrets
 
 Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
-`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, and development's hand-set
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, production's `upcloud-autoscaler-token`, and development's hand-set
 `velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
 environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
 writes for that environment (including the `count`-guarded Service Bus secrets, resolved through
@@ -529,7 +590,7 @@ clusters, plus production-only checks. The differences:
   WebUI host, since external-dns publishes every route hostname.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
-  `deployment.environment=production` on every signal, and the node, cluster and database collectors export
+  `deployment.environment.name=production` on every signal (development upserts `development`), and the node, cluster and database collectors export
   through it.
 - **Metrics API.** The shared infrastructure layer installs
   [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for

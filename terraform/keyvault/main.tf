@@ -252,6 +252,15 @@ resource "azurerm_key_vault_secret" "messagebus_management" {
   depends_on   = [time_sleep.rbac_propagation]
 }
 
+# The cluster autoscaler (clusters/production/cluster-autoscaler) reads the cluster UUID from here.
+# Its UpCloud API token, upcloud-autoscaler-token, is set by hand: the provider cannot create API tokens.
+resource "azurerm_key_vault_secret" "kubernetes_cluster_id" {
+  name         = "upcloud-cluster-id"
+  value        = var.kubernetes_cluster_id
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
 # Agent token signing rules for the Timing API (VeloTimer docs/agent-onboarding-plan.md).
 resource "azurerm_key_vault_secret" "agent_token_send" {
   name         = "velotime-agent-token-send"

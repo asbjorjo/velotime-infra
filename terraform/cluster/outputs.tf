@@ -20,3 +20,8 @@ output "client_key" {
   value     = data.upcloud_kubernetes_cluster.instance.client_key
   sensitive = true
 }
+
+output "node_group_name" {
+  description = "Name of the worker node group; the cluster autoscaler's --nodes limits refer to it."
+  value       = upcloud_kubernetes_node_group.group.name
+}

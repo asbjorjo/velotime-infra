@@ -24,13 +24,13 @@ spec:
                     - keycloak-discovery.keycloak.svc.cluster.local
                   type: A
                   port: 9000
-    # Production sends to the same destination as development; deployment.environment keeps them apart
+    # Production sends to the same destination as development; deployment.environment.name keeps them apart
     # (VeloTimer production cluster plan, Decisions). The node, cluster and database collectors export through
     # this collector, so this one processor labels everything.
     processors:
       resource/environment:
         attributes:
-          - key: deployment.environment
+          - key: deployment.environment.name
             value: production
             action: upsert
     exporters:

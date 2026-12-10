@@ -32,11 +32,14 @@ def identity(resource):
 
 class FluxLayoutTests(unittest.TestCase):
     CLUSTER = "clusters/development"
+    ENVIRONMENT = "development"
     WEBUI_MEMORY_REQUEST = "256Mi"
     WEBUI_HOST = "development.veloti.me"
     AUTH_HOST = "auth.development.veloti.me"
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
+    # Other production-only root Kustomizations with no dependants.
+    STANDALONE_ROOTS = ()
 
     @classmethod
     def setUpClass(cls):
@@ -63,13 +66,18 @@ class FluxLayoutTests(unittest.TestCase):
             name: build(ROOT / cls.gates[name]["spec"]["path"])
             for name in cls.STANDALONE_COLLECTORS
         }
+        cls.standalone_resources = {
+            name: build(ROOT / cls.gates[name]["spec"]["path"])
+            for name in cls.STANDALONE_ROOTS
+        }
         cls.database_resources = cls.collector_resources.get("database-opentelemetry-collector", [])
         cls.node_resources = cls.collector_resources.get("node-telemetry-collector", [])
         cls.cluster_resources = cls.collector_resources.get("cluster-telemetry-collector", [])
 
     def test_root_manages_instance_layer_gates_and_standalone_collectors(self):
-        self.assertEqual(set(self.gates), {*LAYERS, *self.STANDALONE_COLLECTORS})
-        self.assertEqual(len(self.root), 1 + len(LAYERS) + len(self.STANDALONE_COLLECTORS))
+        standalone = {*self.STANDALONE_COLLECTORS, *self.STANDALONE_ROOTS}
+        self.assertEqual(set(self.gates), {*LAYERS, *standalone})
+        self.assertEqual(len(self.root), 1 + len(LAYERS) + len(standalone))
         self.assertEqual(
             [resource["kind"] for resource in self.root].count("FluxInstance"), 1,
         )
@@ -178,6 +186,7 @@ class FluxLayoutTests(unittest.TestCase):
         workloads = {
             **self.workloads,
             **self.collector_resources,
+            **self.standalone_resources,
         }
         for component, resources in workloads.items():
             for resource in resources:
@@ -638,6 +647,11 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assertNotIn(name, self.gates)
                 self.assertFalse((ROOT / self.CLUSTER / name).exists())
 
+    def test_development_runs_no_cluster_autoscaler(self):
+        self.assertNotIn("cluster-autoscaler", self.gates)
+        self.assertNotIn("cluster-autoscaler", self.components)
+        self.assertFalse((ROOT / self.CLUSTER / "cluster-autoscaler").exists())
+
     def test_development_runs_no_keda(self):
         self.assertNotIn("keda", self.components)
         self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
@@ -729,7 +743,7 @@ class FluxLayoutTests(unittest.TestCase):
         base_route = next(resource for resource in base_resources if resource["kind"] == "HTTPRoute")
         self.assertEqual(route["spec"]["rules"], base_route["spec"]["rules"])
 
-    def test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines(self):
+    def test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines(self):
         collector = next(
             resource for resource in self.workloads["opentelemetry-collector"]
             if resource["kind"] == "OpenTelemetryCollector"
@@ -751,10 +765,14 @@ class FluxLayoutTests(unittest.TestCase):
         )["spec"]["config"]
         self.assertEqual(config["receivers"]["otlp"], base["receivers"]["otlp"])
         for signal in ("logs", "traces"):
-            self.assertEqual(config["service"]["pipelines"][signal], base["service"]["pipelines"][signal])
+            self.assertEqual(config["service"]["pipelines"][signal], {
+                **base["service"]["pipelines"][signal],
+                "processors": ["resource/environment"],
+            })
         self.assertEqual(config["service"]["pipelines"]["metrics"], {
             **base["service"]["pipelines"]["metrics"],
             "receivers": ["otlp", "prometheus"],
+            "processors": ["resource/environment"],
         })
         self.assertEqual(config["exporters"]["otlp"]["tls"], base["exporters"]["otlp"]["tls"])
 
@@ -885,6 +903,21 @@ class FluxLayoutTests(unittest.TestCase):
             for path in (ROOT / layer).rglob("kustomization.yaml"):
                 with self.subTest(path=path.parent):
                     build(path.parent)
+
+    def test_telemetry_is_labelled_with_cluster_environment(self):
+        collector = next(
+            resource for resource in self.workloads["opentelemetry-collector"]
+            if resource["kind"] == "OpenTelemetryCollector"
+        )
+        config = collector["spec"]["config"]
+        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
+            "key": "deployment.environment.name", "value": self.ENVIRONMENT, "action": "upsert",
+        }])
+        for name, pipeline in config["service"]["pipelines"].items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(pipeline["processors"], ["resource/environment"])
+                self.assertEqual(pipeline["exporters"], ["otlp"])
+                self.assertIn("otlp", pipeline["receivers"])
 
 
 class StandaloneCollectorTests:
@@ -1196,12 +1229,14 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     """
 
     CLUSTER = "clusters/production"
+    ENVIRONMENT = "production"
     WEBUI_HOST = "production.veloti.me"
     WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )
+    STANDALONE_ROOTS = ("cluster-autoscaler",)
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
@@ -1211,10 +1246,11 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_agent_topology_matches_chart_control_plane = None
     test_development_live_processors_take_replayed_passings = None
     test_development_runs_no_keda = None
+    test_development_runs_no_cluster_autoscaler = None
     test_development_runs_no_metrics_server_or_standalone_collectors = None
     test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
-    test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
+    test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines = None
     test_development_webui_keeps_the_development_environment = None
 
     def release(self, component):
@@ -1226,19 +1262,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     def test_production_webui_runs_as_production_behind_the_gateway(self):
         release = self.release("velotime")
         self.assertNotEqual("Development", release["spec"]["values"]["webui"].get("environment", "Production"))
-        # Until the pinned chart defaults webui.environment to Production (VeloTimer 2.5.0), a post-renderer
-        # overrides the ConfigMap's hardcoded Development.
-        ops = {
-            op["path"]: op["value"]
-            for renderer in release["spec"]["postRenderers"]
-            for patch in renderer["kustomize"]["patches"]
-            for op in yaml.safe_load(patch["patch"])
-        }
-        self.assertEqual({
-            "/data/ASPNETCORE_ENVIRONMENT": "Production",
-            "/data/DOTNET_ENVIRONMENT": "Production",
-            "/data/ASPNETCORE_FORWARDEDHEADERS_ENABLED": "true",
-        }, ops)
+        # From VeloTimer 2.5.0 the chart defaults webui.environment to Production and trusts forwarded headers,
+        # so production needs no post-renderer over the WebUI ConfigMap.
+        self.assertNotIn("postRenderers", release["spec"])
 
     def test_production_files_name_no_development_hosts_or_vault(self):
         for path in (ROOT / self.CLUSTER).rglob("*.yaml"):
@@ -1486,7 +1512,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             "module-profiles-api": ("192Mi", "512Mi"),
             "module-displays-api": ("320Mi", "768Mi"),
             "module-facilities-api": ("320Mi", "768Mi"),
-            "module-statistics-api": ("320Mi", "768Mi"),
+            "module-statistics-api": ("512Mi", "1Gi"),
             "module-timing-api": ("320Mi", "768Mi"),
             "module-timing-processor": ("256Mi", "512Mi"),
             "module-statistics-processor": ("384Mi", "768Mi"),
@@ -1557,26 +1583,68 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             {"app.kubernetes.io/name": "metrics-server", "app.kubernetes.io/instance": "metrics-server"},
         )
 
+    def test_production_autoscales_the_default_node_group(self):
+        gate = self.gates["cluster-autoscaler"]["spec"]
+        # Standalone: a missing token must not hold back a layer, and nothing depends on it.
+        self.assertEqual(gate["dependsOn"], [{"name": "infrastructure"}])
+        self.assertNotIn("cluster-autoscaler", self.components)
+        for name, resource in self.gates.items():
+            with self.subTest(dependant=name):
+                self.assertNotIn({"name": "cluster-autoscaler"}, resource["spec"].get("dependsOn", []))
+        self.assertEqual(
+            gate["healthChecks"],
+            [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "cluster-autoscaler", "namespace": "kube-system"}],
+        )
+        resources = {(resource["kind"], resource["metadata"]["name"]): resource
+                     for resource in self.standalone_resources["cluster-autoscaler"]}
+        deployment = resources[("Deployment", "cluster-autoscaler")]
+        self.assertEqual(deployment["metadata"]["namespace"], "kube-system")
+        self.assertEqual(deployment["metadata"]["annotations"]["reloader.stakater.com/auto"], "true")
+        (container,) = deployment["spec"]["template"]["spec"]["containers"]
+        self.assertTrue(container["image"].startswith("ghcr.io/upcloudltd/autoscaler:v"))
+        # Four nodes is the measured floor; six caps the replay bursts. The group name matches terraform/cluster.
+        self.assertIn("--nodes=4:6:default", container["command"])
+        self.assertIn('name = "default"', (ROOT / "terraform/cluster/main.tf").read_text())
+        self.assertIn("ignore_changes = [node_count]", (ROOT / "terraform/cluster/main.tf").read_text())
+        env = {item["name"]: item["valueFrom"]["secretKeyRef"] for item in container["env"]}
+        self.assertEqual(env["UPCLOUD_CLUSTER_ID"], {"name": "upcloud-autoscaler", "key": "cluster-id"})
+        self.assertEqual(env["UPCLOUD_TOKEN"], {"name": "upcloud-autoscaler", "key": "token"})
+        secret = resources[("ExternalSecret", "upcloud-autoscaler")]
+        self.assertEqual(secret["metadata"]["namespace"], "kube-system")
+        self.assertEqual(
+            {item["secretKey"]: item["remoteRef"]["key"] for item in secret["spec"]["data"]},
+            {"cluster-id": "upcloud-cluster-id", "token": "upcloud-autoscaler-token"},
+        )
+        self.assertEqual(resources[("ServiceAccount", "cluster-autoscaler")]["metadata"]["namespace"], "kube-system")
+
+    def test_production_overprovisioning_keeps_node_headroom(self):
+        resources = {(resource["kind"], resource["metadata"]["name"]): resource
+                     for resource in self.standalone_resources["cluster-autoscaler"]}
+        autoscaler = resources[("Deployment", "cluster-autoscaler")]["spec"]["template"]["spec"]["containers"][0]
+        cutoff = next(int(arg.split("=", 1)[1]) for arg in autoscaler["command"]
+                      if arg.startswith("--expendable-pods-priority-cutoff="))
+        priority = resources[("PriorityClass", "overprovisioning")]
+        # Below every real workload, but above the cutoff, so a preempted placeholder still triggers a scale-up.
+        self.assertLess(priority["value"], 0)
+        self.assertGreaterEqual(priority["value"], cutoff)
+        self.assertFalse(priority["globalDefault"])
+        placeholders = resources[("Deployment", "overprovisioning")]
+        spec = placeholders["spec"]["template"]["spec"]
+        self.assertEqual(spec["priorityClassName"], "overprovisioning")
+        # One per node at the four-node minimum; more would force the group to grow just to place them.
+        self.assertEqual(placeholders["spec"]["replicas"], 4)
+        self.assertIn("--nodes=4:6:default", autoscaler["command"])
+        (term,) = spec["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        self.assertEqual(term["topologyKey"], "kubernetes.io/hostname")
+        (container,) = spec["containers"]
+        # About 15% of a 4 GB node's allocatable memory.
+        self.assertEqual(container["resources"]["requests"]["memory"], "520Mi")
+
     def test_production_keda_runs_untrimmed(self):
         self.assertEqual(self.components["keda"][0], "infrastructure")
         self.assertNotIn("patches", self.components["keda"][1]["spec"])
         # Infrastructure reconciles before the velotime namespace exists, so KEDA must not depend on it.
         self.assertNotIn("watchNamespace", self.release("keda")["spec"]["values"])
-
-    def test_production_telemetry_is_labelled_production(self):
-        collector = next(
-            resource for resource in self.workloads["opentelemetry-collector"]
-            if resource["kind"] == "OpenTelemetryCollector"
-        )
-        config = collector["spec"]["config"]
-        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
-            "key": "deployment.environment", "value": "production", "action": "upsert",
-        }])
-        for name, pipeline in config["service"]["pipelines"].items():
-            with self.subTest(pipeline=name):
-                self.assertEqual(pipeline["processors"], ["resource/environment"])
-                self.assertEqual(pipeline["exporters"], ["otlp"])
-                self.assertIn("otlp", pipeline["receivers"])
 
 
 if __name__ == "__main__":
