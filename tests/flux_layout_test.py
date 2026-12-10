@@ -31,6 +31,7 @@ def identity(resource):
 
 class FluxLayoutTests(unittest.TestCase):
     CLUSTER = "clusters/development"
+    ENVIRONMENT = "development"
     WEBUI_MEMORY_REQUEST = "256Mi"
     WEBUI_HOST = "development.veloti.me"
     AUTH_HOST = "auth.development.veloti.me"
@@ -741,7 +742,7 @@ class FluxLayoutTests(unittest.TestCase):
         base_route = next(resource for resource in base_resources if resource["kind"] == "HTTPRoute")
         self.assertEqual(route["spec"]["rules"], base_route["spec"]["rules"])
 
-    def test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines(self):
+    def test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines(self):
         collector = next(
             resource for resource in self.workloads["opentelemetry-collector"]
             if resource["kind"] == "OpenTelemetryCollector"
@@ -763,10 +764,14 @@ class FluxLayoutTests(unittest.TestCase):
         )["spec"]["config"]
         self.assertEqual(config["receivers"]["otlp"], base["receivers"]["otlp"])
         for signal in ("logs", "traces"):
-            self.assertEqual(config["service"]["pipelines"][signal], base["service"]["pipelines"][signal])
+            self.assertEqual(config["service"]["pipelines"][signal], {
+                **base["service"]["pipelines"][signal],
+                "processors": ["resource/environment"],
+            })
         self.assertEqual(config["service"]["pipelines"]["metrics"], {
             **base["service"]["pipelines"]["metrics"],
             "receivers": ["otlp", "prometheus"],
+            "processors": ["resource/environment"],
         })
         self.assertEqual(config["exporters"]["otlp"]["tls"], base["exporters"]["otlp"]["tls"])
 
@@ -897,6 +902,21 @@ class FluxLayoutTests(unittest.TestCase):
             for path in (ROOT / layer).rglob("kustomization.yaml"):
                 with self.subTest(path=path.parent):
                     build(path.parent)
+
+    def test_telemetry_is_labelled_with_cluster_environment(self):
+        collector = next(
+            resource for resource in self.workloads["opentelemetry-collector"]
+            if resource["kind"] == "OpenTelemetryCollector"
+        )
+        config = collector["spec"]["config"]
+        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
+            "key": "deployment.environment.name", "value": self.ENVIRONMENT, "action": "upsert",
+        }])
+        for name, pipeline in config["service"]["pipelines"].items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(pipeline["processors"], ["resource/environment"])
+                self.assertEqual(pipeline["exporters"], ["otlp"])
+                self.assertIn("otlp", pipeline["receivers"])
 
 
 class StandaloneCollectorTests:
@@ -1208,6 +1228,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     """
 
     CLUSTER = "clusters/production"
+    ENVIRONMENT = "production"
     WEBUI_HOST = "production.veloti.me"
     WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
@@ -1228,7 +1249,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     test_development_runs_no_metrics_server_or_standalone_collectors = None
     test_development_installs_charts_from_the_develop_branch = None
     test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
-    test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines = None
+    test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines = None
     test_development_webui_keeps_the_development_environment = None
 
     def release(self, component):
@@ -1608,21 +1629,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertNotIn("patches", self.components["keda"][1]["spec"])
         # Infrastructure reconciles before the velotime namespace exists, so KEDA must not depend on it.
         self.assertNotIn("watchNamespace", self.release("keda")["spec"]["values"])
-
-    def test_production_telemetry_is_labelled_production(self):
-        collector = next(
-            resource for resource in self.workloads["opentelemetry-collector"]
-            if resource["kind"] == "OpenTelemetryCollector"
-        )
-        config = collector["spec"]["config"]
-        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
-            "key": "deployment.environment", "value": "production", "action": "upsert",
-        }])
-        for name, pipeline in config["service"]["pipelines"].items():
-            with self.subTest(pipeline=name):
-                self.assertEqual(pipeline["processors"], ["resource/environment"])
-                self.assertEqual(pipeline["exporters"], ["otlp"])
-                self.assertIn("otlp", pipeline["receivers"])
 
 
 if __name__ == "__main__":

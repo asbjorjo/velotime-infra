@@ -198,7 +198,7 @@ and collect metrics only; neither collects container logs.
   non-root user.
 
 Both send OTLP to the existing `telemetry-collector.velotime-instrumentation`
-service, which upserts `deployment.environment=production`. Requests and limits
+service, which upserts `deployment.environment.name=production`. Requests and limits
 are set per Collector (256 MiB request, 512 MiB limit).
 
 The kubeletstats receiver authenticates with its service-account token but skips
@@ -590,7 +590,7 @@ clusters, plus production-only checks. The differences:
   WebUI host, since external-dns publishes every route hostname.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
-  `deployment.environment=production` on every signal, and the node, cluster and database collectors export
+  `deployment.environment.name=production` on every signal (development upserts `development`), and the node, cluster and database collectors export
   through it.
 - **Metrics API.** The shared infrastructure layer installs
   [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for
