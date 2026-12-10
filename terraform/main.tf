@@ -141,7 +141,7 @@ resource "azurerm_dns_a_record" "skating_apex" {
 
 # The v1 cut-over host's apex record, handled like skati.me's: a zone apex cannot be a CNAME, so production
 # external-dns excludes the bare veloti.me name (its subdomains stay managed there) and this A record points it at
-# the gateway load balancer's IP. The zone and the record were created by hand for VeloTimer v1; the import adopts the
+# VeloTimer v1 until the cut-over, then at the gateway load balancer's IP. The zone and the record were created by hand for VeloTimer v1; the import adopts the
 # existing record instead of failing on it, and is a no-op once the record is in state. Unset (development) creates
 # and imports nothing.
 resource "azurerm_dns_a_record" "velotime_apex" {

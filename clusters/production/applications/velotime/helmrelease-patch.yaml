@@ -163,8 +163,8 @@ spec:
           memory: 384Mi
         limits:
           memory: 1Gi
-      # veloti.me since the v1 cut-over; production.veloti.me keeps working for links and bookmarks. Terraform owns
-      # the veloti.me apex A record (velotime_apex_ipv4); production external-dns skips it.
+      # veloti.me is accepted ahead of the v1 cut-over, which moves its Terraform-owned apex A record
+      # (velotime_apex_ipv4; production external-dns skips it). production.veloti.me keeps working.
       httpRoute:
         hostnames:
           - veloti.me

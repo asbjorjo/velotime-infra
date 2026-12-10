@@ -10,7 +10,7 @@
 - op: add
   path: /spec/realm/clients/0/redirectUris
   value:
-    # veloti.me since the v1 cut-over; production.veloti.me still serves the same WebUI.
+    # veloti.me, the main host from the v1 cut-over; production.veloti.me still serves the same WebUI.
     - https://veloti.me/signin-oidc
     - https://veloti.me/signout-callback-oidc
     - https://production.veloti.me/signin-oidc
