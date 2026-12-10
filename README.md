@@ -551,12 +551,15 @@ live controller readiness, external connectivity, or a safe inventory handoff.
 `docs/production-cluster-plan.md`, Production overlay). The layout tests run every shared check against both
 clusters, plus production-only checks. The differences:
 
-- **Hosts.** WebUI at `production.veloti.me` until v1 is replaced, Keycloak at `auth.veloti.me`, and the
+- **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` still serves it), Keycloak at `auth.veloti.me`, and the
   Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
   audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
-- **`veloti.me` on the certificate.** The gateway certificate also lists `veloti.me`, so the v1 cut-over needs no
-  certificate change. No route or listener names it, so external-dns leaves its record (still v1) alone. HTTP-01
+- **`veloti.me` apex.** A zone apex cannot be a CNAME, so Terraform owns the `veloti.me` A record
+  (`velotime_apex_ipv4`, the gateway load balancer's IP) and production external-dns skips the bare name with
+  `regex-domain-filter`/`regex-domain-exclusion`, while it keeps publishing the other `veloti.me` hosts. The
+  certificate lists `veloti.me` and validates it over DNS-01 (it covered it before the cut-over, while the record
+  still pointed at v1): HTTP-01
   cannot validate a name that points elsewhere, so the production `letsencrypt-prod` issuer adds a DNS-01 Azure DNS
   solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the external-dns service
   principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `external-dns-azure-client-secret`
@@ -586,8 +589,7 @@ clusters, plus production-only checks. The differences:
   to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/display/rekorder/basic`, and
   `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` to `/display/200/basic` and `/display/runde/basic`. Gateway
   API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
-  exist. The route names only `production.veloti.me`; add `veloti.me` to it at the v1 cut-over, together with the
-  WebUI host, since external-dns publishes every route hostname.
+  exist. The route names `veloti.me`, where v1 screens point, and `production.veloti.me`.
 - **Keycloak.** Two instances, tracing sampled at 10%.
 - **Telemetry.** Same destination as development; the gateway collector upserts
   `deployment.environment.name=production` on every signal (development upserts `development`), and the node, cluster and database collectors export
