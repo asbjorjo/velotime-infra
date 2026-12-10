@@ -551,15 +551,15 @@ live controller readiness, external connectivity, or a safe inventory handoff.
 `docs/production-cluster-plan.md`, Production overlay). The layout tests run every shared check against both
 clusters, plus production-only checks. The differences:
 
-- **Hosts.** WebUI at `veloti.me` once the v1 cut-over moves its apex record (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me`, and the
+- **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me`, and the
   Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
   audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
 - **`veloti.me` apex.** A zone apex cannot be a CNAME, so Terraform owns the `veloti.me` A record
-  (`velotime_apex_ipv4`: VeloTimer v1's address until the cut-over, then the gateway load balancer's IP) and production external-dns skips the bare name with
+  (`velotime_apex_ipv4`, the gateway load balancer's IP) and production external-dns skips the bare name with
   `regex-domain-filter`/`regex-domain-exclusion`, while it keeps publishing the other `veloti.me` hosts. The
-  certificate lists `veloti.me` and validates it over DNS-01 (it is covered before the cut-over, while the record
-  still points at v1): HTTP-01
+  certificate lists `veloti.me` and validates it over DNS-01 (it was covered before the cut-over, while the record
+  still pointed at v1): HTTP-01
   cannot validate a name that points elsewhere, so the production `letsencrypt-prod` issuer adds a DNS-01 Azure DNS
   solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the external-dns service
   principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `external-dns-azure-client-secret`
