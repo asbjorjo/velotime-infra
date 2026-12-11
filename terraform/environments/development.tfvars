@@ -21,5 +21,3 @@ database_velotime_pool_size = 17
 cluster_node_groups = {
   main = { plan = "STARTER-4xCPU-8GB", count = 1 }
 }
-  main    = { plan = "STARTER-4xCPU-8GB", count = 1 }
-}
