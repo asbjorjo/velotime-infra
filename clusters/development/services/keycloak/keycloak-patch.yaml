@@ -4,6 +4,10 @@ metadata:
   name: keycloak
   namespace: keycloak
 spec:
+  # Keycloak with the VeloTime login theme (VeloTimer src/Keycloak.Theme), published by develop's alpha releases. The
+  # image carries the theme files only and is not pre-built, so Keycloak applies its build options at startup.
+  image: ghcr.io/asbjorjo/velotime-keycloak:2.7.0-alpha.6
+  startOptimized: false
   hostname:
     hostname: https://auth.development.veloti.me
   tracing:
