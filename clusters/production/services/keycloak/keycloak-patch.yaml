@@ -4,6 +4,11 @@ metadata:
   name: keycloak
   namespace: keycloak
 spec:
+  # Keycloak with the VeloTime login theme (VeloTimer src/Keycloak.Theme), published with each stable release. The image
+  # carries the theme files only and is not pre-built, so Keycloak applies its build options at startup. Keep its tag on
+  # the release that prod runs.
+  image: ghcr.io/asbjorjo/velotime-keycloak:2.7.0
+  startOptimized: false
   # Two instances so sign-in survives a node drain or a Keycloak rollout (VeloTimer production cluster plan,
   # Decisions). The operator spreads them and runs the embedded Infinispan cache across both.
   instances: 2
