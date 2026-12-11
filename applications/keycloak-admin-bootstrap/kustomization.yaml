@@ -5,9 +5,11 @@ resources:
   - job.yaml
   - social-logins.yaml
   - app-clients.yaml
+  - realm-settings.yaml
 configMapGenerator:
   - name: keycloak-admin-bootstrap
     files:
       - bootstrap.py
       - social_logins.py
       - app_clients.py
+      - realm_settings.py
