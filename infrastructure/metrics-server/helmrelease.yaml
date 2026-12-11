@@ -36,10 +36,10 @@ spec:
     # one serving during node drains. The API server's --enable-aggregator-routing is not settable on the managed
     # control plane and is optional.
     replicas: 2
-    # The chart requests 200Mi per replica; production measured ~26Mi (2026-12-08).
+    # The chart requests 100m CPU and 200Mi per replica; production measured ~2m and ~26-38Mi (2026-12-08/11).
     resources:
       requests:
-        cpu: 100m
+        cpu: 20m
         memory: 64Mi
       limits:
         memory: 256Mi

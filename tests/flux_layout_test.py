@@ -1581,7 +1581,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(keycloak["spec"]["resources"]["requests"]["memory"], "640Mi")
         self.assertEqual(keycloak["spec"]["resources"]["limits"]["memory"], "1Gi")
         (patch,) = self.components["keycloak-operator"][1]["spec"]["patches"]
-        self.assertIn("memory: 256Mi", patch["patch"])
+        self.assertIn("memory: 320Mi", patch["patch"])
+        self.assertIn("cpu: 20m", patch["patch"])
         metrics_server = next(
             resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
         )
