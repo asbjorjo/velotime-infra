@@ -65,6 +65,12 @@ moved {
   to   = upcloud_kubernetes_node_group.group["default"]
 }
 
+# UpCloud can't change a node group's plan in place. The replay group holds no state and is empty while idle, so a
+# new replay_node_plan replaces it outright (apply while no replay runs).
+resource "terraform_data" "replay_node_plan" {
+  input = var.replay_node_plan
+}
+
 # Production's replay node group: only pods that tolerate the replay taint and select the replay label run here
 # (the Timing and Statistics replay lanes; production HelmRelease post-renderer). It starts empty and the replay
 # node sizer (clusters/production/replay-nodes) sets its size between 0 and 2 nodes while replay pods
@@ -107,7 +113,8 @@ resource "upcloud_kubernetes_node_group" "replay" {
   ssh_keys = var.ssh_keys
 
   lifecycle {
-    ignore_changes = [node_count]
+    ignore_changes       = [node_count]
+    replace_triggered_by = [terraform_data.replay_node_plan]
   }
 }
 
