@@ -6,3 +6,6 @@ metadata:
 spec:
   hostnames:
     - auth.veloti.me
+    # Second Keycloak host. Keycloak keeps https://auth.veloti.me as its configured hostname (issuer and links), so
+    # requests here are served, but tokens and redirects name auth.veloti.me.
+    - auth.production.veloti.me

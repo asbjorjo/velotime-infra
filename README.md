@@ -536,7 +536,7 @@ live controller readiness, external connectivity, or a safe inventory handoff.
 `docs/production-cluster-plan.md`, Production overlay). The layout tests run every shared check against both
 clusters, plus production-only checks. The differences:
 
-- **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me`, and the
+- **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me` (`auth.production.veloti.me` serves it too; Keycloak's configured hostname, and so its issuer, stays `auth.veloti.me`), and the
   Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
   audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.

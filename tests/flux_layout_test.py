@@ -1353,7 +1353,10 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )
         self.assertEqual(
             set(certificate["spec"]["dnsNames"]),
-            {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "skati.me"},
+            {
+                "production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "auth.production.veloti.me",
+                "api.veloti.me", "skati.me",
+            },
         )
         values = self.release("velotime")["spec"]["values"]
         self.assertEqual(values["webui"]["httpRoute"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
@@ -1375,7 +1378,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         route = next(
             resource for resource in self.workloads["keycloak"] if resource["kind"] == "HTTPRoute"
         )
-        self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST])
+        self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST, "auth.production.veloti.me"])
         external_dns = self.release("external-dns")
         self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
         self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me"])
@@ -1390,7 +1393,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         def managed(name):
             return not exclude.search(name) and bool(include.search(name))
 
-        for name in ("production.veloti.me", "auth.veloti.me", "api.veloti.me", "www.veloti.me"):
+        for name in (
+            "production.veloti.me", "auth.veloti.me", "auth.production.veloti.me", "api.veloti.me", "www.veloti.me",
+        ):
             self.assertTrue(managed(name), name)
         for name in ("veloti.me", "skati.me", "development.skati.me", "notveloti.me"):
             self.assertFalse(managed(name), name)
