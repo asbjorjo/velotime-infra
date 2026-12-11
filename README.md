@@ -226,8 +226,8 @@ Production has two UpCloud node groups (`terraform/cluster`):
   change a count and apply to resize. Production runs `main` (3 × `STARTER-2xCPU-8GB`); it
   replaced `default` (4 × `CLOUDNATIVE-2xCPU-4GB`) on 2026-12-11. UpCloud can't change a group's plan in place, so a plan change adds a group under a new
   name, drains the old group and then removes its entry. Groups other than `default` label their nodes
-  `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced. Development is moving
-  the same way from `default` (2 × `CLOUDNATIVE-1xCPU-4GB`) to `main` (1 × `STARTER-4xCPU-8GB`). With one node, every
+  `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced. Development runs `main`
+  (1 × `STARTER-4xCPU-8GB`); it replaced `default` (2 × `CLOUDNATIVE-1xCPU-4GB`) on 2026-12-11. With one node, every
   development pod restarts when that node is upgraded or replaced, and Cilium runs a single operator replica.
 
 Moving production from `default` to `main`:
