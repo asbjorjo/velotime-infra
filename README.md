@@ -740,6 +740,19 @@ to an existing environment, arrange an explicit ownership handoff for the existi
 behavior before allowing Flux to prune the old CR. Do not delete the realm to
 re-run the import.
 
+#### VeloTime Sign-in Theme
+
+The sign-in, registration and password pages use the `velotime` login theme from VeloTimer
+(`src/Keycloak.Theme`). It ships in the `ghcr.io/asbjorjo/velotime-keycloak:<version>` image, which every VeloTimer
+release publishes: the Keycloak base image of the same version as the operator, plus the theme. A cluster opts in by
+setting `spec.image` to that image and `spec.startOptimized: false` (the image is not pre-built with `kc.sh build`) in
+its Keycloak patch; the development cluster follows develop's alpha images, production takes a stable release's image.
+Keep the image's Keycloak version on the operator's version when either moves.
+
+The `keycloak-realm-settings` CronJob (in `keycloak-admin-bootstrap`) sets the realm's display name to VeloTime,
+selects the `velotime` login theme and enables English and Norwegian bokmål (`en`, `nb`) every 15 minutes, on new
+and existing realms. While Keycloak runs an image without the theme, it leaves the realm unchanged.
+
 #### Google, Facebook And Strava Login
 
 The `keycloak-admin-bootstrap` component includes a `keycloak-social-logins`
