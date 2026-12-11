@@ -223,8 +223,8 @@ collector remain independently managed.
 Production has two UpCloud node groups (`terraform/cluster`):
 
 - Worker groups from `cluster_node_groups` (group name → plan and node count), fixed size: nothing autoscales them;
-  change a count and apply to resize. Production is moving from `default` (4 × `CLOUDNATIVE-2xCPU-4GB`) to `main`
-  (3 × `STARTER-2xCPU-8GB`). UpCloud can't change a group's plan in place, so a plan change adds a group under a new
+  change a count and apply to resize. Production runs `main` (3 × `STARTER-2xCPU-8GB`); it
+  replaced `default` (4 × `CLOUDNATIVE-2xCPU-4GB`) on 2026-12-11. UpCloud can't change a group's plan in place, so a plan change adds a group under a new
   name, drains the old group and then removes its entry. Groups other than `default` label their nodes
   `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced.
 

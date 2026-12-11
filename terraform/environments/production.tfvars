@@ -26,10 +26,8 @@ cluster_replay_node_group = true
 # Starter 4 vCPU/8 GB (owner, 2026-12-11): one node holds all six replay pods (3 x 512Mi + 3 x 512Mi/250m CPU),
 # so the sizer rarely needs a second; ~EUR 0.03 an hour while it exists.
 cluster_replay_node_plan = "STARTER-4xCPU-8GB"
-# Moving from 4 x Cloud Native 2 vCPU/4 GB to 3 x Starter 2 vCPU/8 GB (owner, 2026-12-11): ~EUR 54 instead of ~EUR 69
-# a month, and with one node drained the memory requests fill ~61% of the other two instead of ~91% of three.
-# Step 1 adds `main` next to `default`; drain `default` by hand (README, Production replay nodes), then remove it.
+# 3 x Starter 2 vCPU/8 GB (owner, 2026-12-11): ~EUR 54 a month instead of ~EUR 69 for the old `default` group of
+# 4 x Cloud Native 2 vCPU/4 GB; with one node drained, memory requests fill ~58% of the other two.
 cluster_node_groups = {
-  default = { plan = "CLOUDNATIVE-2xCPU-4GB", count = 4 }
-  main    = { plan = "STARTER-2xCPU-8GB", count = 3 }
+  main = { plan = "STARTER-2xCPU-8GB", count = 3 }
 }
