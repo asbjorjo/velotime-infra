@@ -17,7 +17,7 @@ resource "upcloud_kubernetes_cluster" "instance" {
 # Worker node groups, one per entry in var.node_groups (keyed by group name). They are fixed size: nothing
 # autoscales them (owner, 2026-12-10); change the count in the environment's tfvars to resize a group. UpCloud
 # can't change a node group's plan in place, so moving to another plan means adding a group under a new name,
-# draining the old group's nodes and then removing its entry (README, Production node groups).
+# draining the old group's nodes and then removing its entry (README, Production replay nodes).
 resource "upcloud_kubernetes_node_group" "group" {
   for_each = var.node_groups
 
@@ -52,7 +52,7 @@ resource "upcloud_kubernetes_node_group" "group" {
       managedBy = "terraform"
       project   = var.basename
     },
-    each.key == "default" ? {} : { "velotime.app/node-pool" = each.key },
+    { for key, value in { "velotime.app/node-pool" = each.key } : key => value if each.key != "default" },
   )
 
   // Each node in this group will have keys defined in this list configured as authorized keys (for "debian" user)

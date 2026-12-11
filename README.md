@@ -227,6 +227,23 @@ Production has two UpCloud node groups (`terraform/cluster`):
   (3 × `STARTER-2xCPU-8GB`). UpCloud can't change a group's plan in place, so a plan change adds a group under a new
   name, drains the old group and then removes its entry. Groups other than `default` label their nodes
   `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced.
+
+Moving production from `default` to `main`:
+
+1. Apply with both groups in `cluster_node_groups`. `main` comes up next to `default`; nothing moves yet.
+2. Cordon the old nodes (the only workers without a `velotime.app/node-pool` label), then drain them one at a time,
+   so PodDisruptionBudgets keep one replica of every service serving:
+
+   ```sh
+   kubectl cordon -l '!velotime.app/node-pool'
+   for node in $(kubectl get nodes -l '!velotime.app/node-pool' -o name); do
+     kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+   done
+   ```
+
+3. Check that only DaemonSet pods are left on them
+   (`kubectl get pods -A -o wide --field-selector spec.nodeName=<node>`), then remove `default` from
+   `cluster_node_groups` and apply. UpCloud deletes the group and its nodes.
 - `replay`: **0 to 2** `CLOUDNATIVE-2xCPU-4GB` nodes, only while replay pods run. Its nodes carry the label and the
   `NoSchedule` taint `velotime.app/node-pool=replay`, so only pods that select and tolerate it land there: the
   Timing and Statistics replay lanes (`velotime-module-{timing,statistics}-processor-replay`, which KEDA scales from 0
