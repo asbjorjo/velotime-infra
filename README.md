@@ -244,7 +244,7 @@ Moving production from `default` to `main`:
 3. Check that only DaemonSet pods are left on them
    (`kubectl get pods -A -o wide --field-selector spec.nodeName=<node>`), then remove `default` from
    `cluster_node_groups` and apply. UpCloud deletes the group and its nodes.
-- `replay`: **0 to 2** `CLOUDNATIVE-2xCPU-4GB` nodes, only while replay pods run. Its nodes carry the label and the
+- `replay`: **0 to 2** `STARTER-4xCPU-8GB` nodes, only while replay pods run (one holds all six replay pods). Its nodes carry the label and the
   `NoSchedule` taint `velotime.app/node-pool=replay`, so only pods that select and tolerate it land there: the
   Timing and Statistics replay lanes (`velotime-module-{timing,statistics}-processor-replay`, which KEDA scales from 0
   on replay messages and background recomputes). A Flux post-renderer in
@@ -264,7 +264,8 @@ size through the UpCloud API:
 
 It never removes one node of two while replays run (UpCloud would choose which node goes), and it does nothing
 while the group is changing size. A new node takes a few minutes, so a replay starts that much later. Cost: about
-€0.022 an hour per replay node plus its disk, only while it exists.
+€0.03 an hour per replay node (Starter includes its disk), only while it exists. Changing
+`cluster_replay_node_plan` replaces the group: apply it while no replay runs.
 
 The sizer reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-replay-node-sizer` Secret in
 `kube-system`, which an ExternalSecret fills from the vault:

@@ -1657,7 +1657,13 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertIn("count = var.replay_node_group ? 1 : 0", replay)
         self.assertIn("node_count = 0", replay)
         # The sizer owns the size after creation.
-        self.assertIn("ignore_changes = [node_count]", replay)
+        self.assertRegex(replay, r"ignore_changes\s*=\s*\[node_count\]")
+        # A new plan replaces the (stateless, usually empty) group instead of failing an in-place update.
+        self.assertRegex(replay, r"replace_triggered_by\s*=\s*\[terraform_data.replay_node_plan\]")
+        self.assertRegex(
+            (ROOT / "terraform/environments/production.tfvars").read_text(),
+            r'(?m)^cluster_replay_node_plan\s*=\s*"STARTER-4xCPU-8GB"$',
+        )
         self.assertIn('"velotime.app/node-pool" = "replay"', replay)
         self.assertRegex(replay, r'taint \{\s*effect = "NoSchedule"\s*key    = "velotime.app/node-pool"\s*value  = "replay"')
         tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
