@@ -24,10 +24,8 @@ velotime_apex_ipv4 = ["145.225.93.61"]
 # Replay node group: 0 nodes while idle, up to 2 while Timing/Statistics replay pods run (clusters/production/replay-nodes).
 cluster_replay_node_group = true
 cluster_replay_node_plan  = "CLOUDNATIVE-2xCPU-4GB"
-# Moving from 4 x Cloud Native 2 vCPU/4 GB to 3 x Starter 2 vCPU/8 GB (owner, 2026-12-11): ~EUR 54 instead of ~EUR 69
-# a month, and with one node drained the memory requests fill ~61% of the other two instead of ~91% of three.
-# Step 1 adds `main` next to `default`; drain `default` by hand (README, Production replay nodes), then remove it.
+# 3 x Starter 2 vCPU/8 GB (owner, 2026-12-11): ~EUR 54 a month instead of ~EUR 69 for the old `default` group of
+# 4 x Cloud Native 2 vCPU/4 GB; with one node drained, memory requests fill ~61% of the other two.
 cluster_node_groups = {
-  default = { plan = "CLOUDNATIVE-2xCPU-4GB", count = 4 }
-  main    = { plan = "STARTER-2xCPU-8GB", count = 3 }
+  main = { plan = "STARTER-2xCPU-8GB", count = 3 }
 }
