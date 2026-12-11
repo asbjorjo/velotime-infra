@@ -14,9 +14,7 @@ module "cluster" {
   store_kubeconfig = false
   zone             = var.zone
   plan             = var.cluster_plan
-  node_plan        = var.cluster_node_plan
-
-  nodes = var.cluster_node_count
+  node_groups      = var.cluster_node_groups
 
   replay_node_plan  = var.cluster_replay_node_plan
   replay_node_group = var.cluster_replay_node_group

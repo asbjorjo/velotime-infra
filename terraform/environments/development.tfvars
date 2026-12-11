@@ -3,8 +3,6 @@ zone                      = "fi-hel1"
 network_gateway_plan      = "essentials"
 ip_network_range          = "172.16.3.0/24"
 cluster_plan              = "dev-md"
-cluster_node_plan         = "CLOUDNATIVE-1xCPU-4GB"
-cluster_node_count        = 2
 cache_plan                = "1x1xCPU-1GB"
 database_plan_compute     = "rdb.development.1CPU-1GB"
 database_plan_node_count  = 1
@@ -17,3 +15,6 @@ servicebus_import_existing = true
 servicebus_manage_secrets  = false
 # PgBouncer pools: rdb.development.1CPU-1GB: max_connections 25 (assumed, as the 2 GB tier), minus 3 reserved, minus 5 for Keycloak.
 database_velotime_pool_size = 17
+cluster_node_groups = {
+  default = { plan = "CLOUDNATIVE-1xCPU-4GB", count = 2 }
+}

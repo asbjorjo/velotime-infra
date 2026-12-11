@@ -27,7 +27,7 @@ Each deployment job's GitHub Environment is used as the state bucket name and se
 
 The core Terraform files define the environment basename, zone, network, and resource plans. The Flux bootstrap files define the environment selected for Flux synchronization and the bootstrap revision. Add matching files in both locations before deploying a new environment.
 
-PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Development configures `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Production configures `rdb.standard.2CPU-8GB`, one node, 100 GiB of storage, and the `regular` backup tier (15-day point-in-time recovery), with four `CLOUDNATIVE-2xCPU-4GB` worker nodes (the fourth keeps two replicas of every service schedulable while one node is drained for an upgrade). Production's database maintenance window is Monday 23:00 UTC (`database_maintenance_window_dow`/`_time`), which is 00:00 Oslo on Tuesday in winter and 01:00 in summer; development keeps UpCloud's default. `termination_protection` covers the database and cache as well as the Key Vault. Review an environment-specific plan before applying this migration to an existing database.
+PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Development configures `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Production configures `rdb.standard.2CPU-8GB`, one node, 100 GiB of storage, and the `regular` backup tier (15-day point-in-time recovery), with three `STARTER-2xCPU-8GB` worker nodes (with one drained for an upgrade, memory requests fill ~61% of the other two; see [Production replay nodes](#production-replay-nodes) for the move from four `CLOUDNATIVE-2xCPU-4GB` nodes). Production's database maintenance window is Monday 23:00 UTC (`database_maintenance_window_dow`/`_time`), which is 00:00 Oslo on Tuesday in winter and 01:00 in summer; development keeps UpCloud's default. `termination_protection` covers the database and cache as well as the Key Vault. Review an environment-specific plan before applying this migration to an existing database.
 
 ### Environment Configuration
 
@@ -222,8 +222,11 @@ collector remain independently managed.
 
 Production has two UpCloud node groups (`terraform/cluster`):
 
-- `default`: a **fixed 4** `CLOUDNATIVE-2xCPU-4GB` nodes (`cluster_node_count`). Nothing autoscales it; change
-  `cluster_node_count` and apply to resize it.
+- Worker groups from `cluster_node_groups` (group name → plan and node count), fixed size: nothing autoscales them;
+  change a count and apply to resize. Production is moving from `default` (4 × `CLOUDNATIVE-2xCPU-4GB`) to `main`
+  (3 × `STARTER-2xCPU-8GB`). UpCloud can't change a group's plan in place, so a plan change adds a group under a new
+  name, drains the old group and then removes its entry. Groups other than `default` label their nodes
+  `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced.
 - `replay`: **0 to 2** `CLOUDNATIVE-2xCPU-4GB` nodes, only while replay pods run. Its nodes carry the label and the
   `NoSchedule` taint `velotime.app/node-pool=replay`, so only pods that select and tolerate it land there: the
   Timing and Statistics replay lanes (`velotime-module-{timing,statistics}-processor-replay`, which KEDA scales from 0
