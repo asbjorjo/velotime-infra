@@ -1581,7 +1581,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(keycloak["spec"]["resources"]["requests"]["memory"], "640Mi")
         self.assertEqual(keycloak["spec"]["resources"]["limits"]["memory"], "1Gi")
         (patch,) = self.components["keycloak-operator"][1]["spec"]["patches"]
-        self.assertIn("memory: 256Mi", patch["patch"])
+        self.assertIn("memory: 320Mi", patch["patch"])
+        self.assertIn("cpu: 20m", patch["patch"])
         metrics_server = next(
             resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
         )
@@ -1637,10 +1638,12 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         cluster = (ROOT / "terraform/cluster/main.tf").read_text()
         default = cluster[cluster.index('resource "upcloud_kubernetes_node_group" "group"'):
                           cluster.index('resource "upcloud_kubernetes_node_group" "replay"')]
-        # Nothing autoscales the default group (owner, 2026-12-10): Terraform owns its size.
-        self.assertIn('name = "default"', default)
+        # Nothing autoscales the worker groups (owner, 2026-12-10): Terraform owns their size.
+        self.assertIn("for_each = var.node_groups", default)
+        self.assertIn("name = each.key", default)
         self.assertNotIn("ignore_changes", default)
-        self.assertIn("cluster_node_count        = 4", (ROOT / "terraform/environments/production.tfvars").read_text())
+        tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        self.assertRegex(tfvars, r'main\s*=\s*\{ plan = "STARTER-2xCPU-8GB", count = 3 \}')
         for name, resource in self.gates.items():
             with self.subTest(gate=name):
                 self.assertNotIn("cluster-autoscaler", name)

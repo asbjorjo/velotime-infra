@@ -26,16 +26,15 @@ variable "cluster_plan" {
   type        = string
 }
 
-variable "cluster_node_plan" {
-  default     = "CLOUDNATIVE-1xCPU-4GB"
-  description = "UpCloud plan for the Kubernetes worker nodes."
-  type        = string
-}
-
-variable "cluster_node_count" {
-  default     = 3
-  description = "Number of Kubernetes worker nodes."
-  type        = number
+variable "cluster_node_groups" {
+  default = {
+    default = { plan = "CLOUDNATIVE-1xCPU-4GB", count = 3 }
+  }
+  description = "Fixed-size Kubernetes worker node groups, keyed by group name: UpCloud plan and node count for each."
+  type = map(object({
+    plan  = string
+    count = number
+  }))
 }
 
 variable "cluster_replay_node_plan" {

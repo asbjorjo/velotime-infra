@@ -46,8 +46,8 @@ metadata:
 spec:
   path: ./clusters/production/infrastructure/external-dns
 ---
-# The operator manifest requests (and limits) 450Mi; production measured ~220Mi (2026-12-08). Request less, keep the
-# limit.
+# The operator manifest requests (and limits) 450Mi and 300m CPU; production measured ~220Mi (2026-12-08), then
+# ~308Mi and 1m CPU (2026-12-11). Request less, keep the limits.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
@@ -68,8 +68,34 @@ spec:
                 - name: keycloak-operator
                   resources:
                     requests:
-                      memory: 256Mi
+                      cpu: 20m
+                      memory: 320Mi
       target:
         kind: Deployment
         name: keycloak-operator
         namespace: keycloak
+---
+# The chart requests 100m CPU for the operator manager; production uses ~2m (2026-12-11). 10m as on development.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: opentelemetry-operator
+  namespace: flux-system
+spec:
+  patches:
+    - patch: |
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: opentelemetry-operator
+          namespace: opentelemetry-operator-system
+        spec:
+          values:
+            manager:
+              resources:
+                requests:
+                  cpu: 10m
+      target:
+        kind: HelmRelease
+        name: opentelemetry-operator
+        namespace: opentelemetry-operator-system

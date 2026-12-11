@@ -3,8 +3,6 @@ zone                      = "fi-hel1"
 network_gateway_plan      = "essentials"
 ip_network_range          = "172.16.2.0/24"
 cluster_plan              = "dev-md"
-cluster_node_plan         = "CLOUDNATIVE-2xCPU-4GB"
-cluster_node_count        = 4
 cache_plan                = "1x1xCPU-1GB"
 database_plan_compute     = "rdb.standard.2CPU-8GB"
 database_plan_node_count  = 1
@@ -26,3 +24,10 @@ velotime_apex_ipv4 = ["145.225.93.61"]
 # Replay node group: 0 nodes while idle, up to 2 while Timing/Statistics replay pods run (clusters/production/replay-nodes).
 cluster_replay_node_group = true
 cluster_replay_node_plan  = "CLOUDNATIVE-2xCPU-4GB"
+# Moving from 4 x Cloud Native 2 vCPU/4 GB to 3 x Starter 2 vCPU/8 GB (owner, 2026-12-11): ~EUR 54 instead of ~EUR 69
+# a month, and with one node drained the memory requests fill ~61% of the other two instead of ~91% of three.
+# Step 1 adds `main` next to `default`; drain `default` by hand (README, Production replay nodes), then remove it.
+cluster_node_groups = {
+  default = { plan = "CLOUDNATIVE-2xCPU-4GB", count = 4 }
+  main    = { plan = "STARTER-2xCPU-8GB", count = 3 }
+}

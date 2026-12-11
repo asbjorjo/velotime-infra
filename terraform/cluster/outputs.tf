@@ -21,9 +21,9 @@ output "client_key" {
   sensitive = true
 }
 
-output "node_group_name" {
-  description = "Name of the default worker node group."
-  value       = upcloud_kubernetes_node_group.group.name
+output "node_group_names" {
+  description = "Names of the worker node groups (the replay group excluded)."
+  value       = sort([for group in upcloud_kubernetes_node_group.group : group.name])
 }
 
 output "replay_node_group_name" {
