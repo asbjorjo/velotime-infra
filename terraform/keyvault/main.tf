@@ -276,3 +276,21 @@ resource "azurerm_key_vault_secret" "agent_token_listen" {
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
 }
+
+# Encrypts secret agent settings at rest in the Timing database (VeloTimer docs/agent-remote-configuration-plan.md):
+# 32 random bytes in base64, read by the Timing API as Agents__ConfigurationKey. Generated once and never replaced by
+# Terraform; to rotate, move the old value to Agents__PreviousConfigurationKeys__0 first, then set a new one by hand.
+resource "random_bytes" "agent_configuration_key" {
+  length = 32
+}
+
+resource "azurerm_key_vault_secret" "agent_configuration_key" {
+  name         = "velotime-agent-configuration-key"
+  value        = random_bytes.agent_configuration_key.base64
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
