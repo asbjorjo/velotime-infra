@@ -16,6 +16,10 @@ spec:
         requests:
           cpu: 5m
       replicaCount: 1
+      # Enrollment codes carry this address, so agents need only their ID and the code (VeloTime
+      # docs/agent-remote-configuration-plan.md, section 1). In-cluster codes use the chart's http://module-timing-api/.
+      agents:
+        enrollmentApiUrl: https://api.development.veloti.me/
       # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
       # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
       # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.

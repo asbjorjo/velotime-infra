@@ -8,6 +8,11 @@ spec:
     global:
       oidcAuthority: https://auth.development.veloti.me/
     # Migrate legacy statistics in development first (docs/legacy-statistics-migration-plan.md, Phase 3).
-    # No cutoverUtc yet: v1 stays the source of truth until v2 goes into production.
+    # No cut-over yet: v1 stays the source of truth until v2 goes into production. The v1 database, track and
+    # cut-over are set on velotimer-v1's Configuration tab in Admin (VeloTimer docs/agent-remote-configuration-plan.md).
     velotime-agent-legacy:
       enabled: true
+      # The agent enrolled with a bare code, before agents stored their API address; this tells it once, it stores
+      # it, and then this can go (or issue an "In-cluster agent" code instead).
+      extraEnv:
+        Agent__ApiUrl: http://module-timing-api/
