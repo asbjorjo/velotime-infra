@@ -427,6 +427,27 @@ Pull requests from forks run the same format check as other pull requests and do
 
 Configure required reviewers on the `production` GitHub Environment; it is the only production gate.
 
+### Keycloak-brokered Azure identities (`terraform/identity`)
+
+Pods reach Azure without stored secrets through Keycloak (VeloTimer `docs/azure-workload-identity-plan.md`). UKS issues
+service account tokens as `https://kubernetes.default.svc.cluster.local`, which Entra ID cannot read, so native Azure
+Workload Identity does not work. Instead:
+
+1. A pod's projected service account token (audience: the Keycloak realm issuer) authenticates its own Keycloak client
+   (`federated-jwt`, Kubernetes identity provider). `keycloak-admin-bootstrap`'s `keycloak-azure-federation` CronJob
+   keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; development's
+   overlay lists the Statistics processor).
+2. Keycloak answers with a token whose `aud` is `api://AzureADTokenExchange` and whose `sub` is the client ID.
+3. `terraform/identity` creates one user-assigned managed identity per `azure_federated_identities` entry, a federated
+   credential trusting `azure_federation_issuer` with that subject, and its Service Bus data roles on the namespace. It
+   writes `velotime-azure-<key>-client-id` and `velotime-azure-tenant-id` to the vault, which the service's
+   ExternalSecret adds as `AzureIdentity__ClientId` / `AzureIdentity__TenantId`.
+
+Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
+apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
+Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:
+`tofu -chdir=terraform/identity init -backend=false && tofu -chdir=terraform/identity test`.
+
 ## Flux CD Bootstrap
 
 The `flux-bootstrap/` root module is a separate Terraform deployment from `terraform/`, with its

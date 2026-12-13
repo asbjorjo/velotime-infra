@@ -126,6 +126,20 @@ module "keyvault" {
   agent_token_listen_connection_string = module.servicebus.agent_token_listen_connection_string
 }
 
+# Keycloak-brokered managed identities for pods (VeloTimer docs/azure-workload-identity-plan.md). None unless the
+# environment sets azure_federated_identities.
+module "identity" {
+  source = "./identity"
+
+  basename                = var.basename
+  location                = var.azure_location
+  resource_group_name     = module.keyvault.resource_group_name
+  key_vault_id            = module.keyvault.vault_id
+  servicebus_namespace_id = module.servicebus.namespace_id
+  issuer                  = var.azure_federation_issuer
+  identities              = var.azure_federated_identities
+}
+
 # The skating host's apex record (VeloTimer docs/multi-sport-plan.md). A zone apex cannot be a CNAME and external-dns
 # reads target overrides only from the Gateway, so production external-dns leaves skati.me out and this A record points
 # it at the gateway load balancer's IP. The zone was created by hand; Terraform only manages this record. Unset

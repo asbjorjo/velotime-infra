@@ -1,0 +1,18 @@
+# Keycloak-brokered Azure identity prototype (VeloTimer docs/azure-workload-identity-plan.md): the Statistics
+# processor's ServiceAccount authenticates velotime.azure.statistics-processor, whose tokens the managed identity from
+# terraform/identity (development.tfvars azure_federated_identities) trusts.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-azure-federation
+  namespace: keycloak
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: reconcile
+              env:
+                - name: AZURE_FEDERATED_CLIENTS
+                  value: '[{"clientId": "velotime.azure.statistics-processor", "serviceAccount": "velotime:velotime-module-statistics-processor"}]'

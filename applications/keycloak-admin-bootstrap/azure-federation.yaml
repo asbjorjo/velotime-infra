@@ -1,0 +1,66 @@
+# Keeps the realm's Kubernetes identity provider and the Keycloak-brokered Azure identity clients in shape (VeloTimer
+# docs/azure-workload-identity-plan.md): each client authenticates one ServiceAccount's projected token (federated-jwt)
+# and issues tokens a managed identity's federated credential trusts (terraform/identity). The KeycloakOIDCClient CRD
+# cannot set the authenticator or the mappers.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-azure-federation
+  namespace: keycloak
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reconcile
+              image: python:3.13.9-alpine3.22
+              command:
+                - python3
+                - -B
+                - /scripts/azure_federation.py
+              env:
+                # JSON list of {"clientId", "serviceAccount": "<namespace>:<name>"}. Empty does nothing; clusters that
+                # run Keycloak-brokered Azure identities set it in their overlay.
+                - name: AZURE_FEDERATED_CLIENTS
+                  value: "[]"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: operator-credentials
+                  mountPath: /credentials/operator
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: keycloak-admin-bootstrap
+            - name: operator-credentials
+              secret:
+                secretName: keycloak-admin

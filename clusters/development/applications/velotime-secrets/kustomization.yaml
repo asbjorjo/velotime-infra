@@ -4,3 +4,7 @@ resources:
   - ../../../../applications/velotime-secrets
 patches:
   - path: externalsecret-patch.yaml
+  - path: statistics-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
