@@ -1,6 +1,8 @@
 # Explicit realm role scope mappings instead of the deprecated "Full scope allowed" (Keycloak 26.8), and the service
 # clients that authenticate with their pod's service account token instead of a secret (VeloTimer
-# docs/azure-workload-identity-plan.md, "Keycloak service clients").
+# docs/azure-workload-identity-plan.md, "Keycloak service clients"). Keycloak finds a federated client by its
+# ServiceAccount, so a ServiceAccount can belong to one client only: the Statistics processor's is already bound to
+# velotime.azure.statistics-processor, so velotime.statistics.processor keeps its secret for now.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -19,6 +21,5 @@ spec:
                 - name: VELOTIME_SERVICE_CLIENT_ACCOUNTS
                   value: >-
                     [
-                    {"clientId": "velotime.statistics.processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
                     {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"}
                     ]

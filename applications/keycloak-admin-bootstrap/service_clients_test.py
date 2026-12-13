@@ -99,6 +99,24 @@ class ServiceClientTests(unittest.TestCase):
         service_clients.ensure_service_accounts(self.api, "token", accounts)
         self.assertEqual([w for w in self.writes if "svc-1" in w[1]], [])
 
+    def test_unbound_service_clients_go_back_to_their_secret(self):
+        self.add("svc-1", "velotime.statistics.processor", clientAuthenticatorType="federated-jwt",
+                 attributes={"keep": "me", "jwt.credential.issuer": "kubernetes",
+                             "jwt.credential.sub": "system:serviceaccount:velotime:stats"})
+        self.add("svc-2", "velotime.webui.directory", clientAuthenticatorType="federated-jwt",
+                 attributes={"jwt.credential.issuer": "kubernetes", "jwt.credential.sub": "system:serviceaccount:velotime:webui"})
+        accounts = service_clients.service_accounts(
+            '[{"clientId": "velotime.webui.directory", "serviceAccount": "velotime:webui"}]')
+        service_clients.clear_unbound_service_accounts(self.api, "token", accounts)
+        self.assertEqual(self.clients["svc-1"]["clientAuthenticatorType"], "client-secret")
+        self.assertEqual(self.clients["svc-1"]["attributes"],
+                         {"keep": "me", "jwt.credential.issuer": "", "jwt.credential.sub": ""})
+        self.assertEqual(self.clients["svc-2"]["clientAuthenticatorType"], "federated-jwt")
+        self.writes.clear()
+        self.clients["svc-1"]["attributes"] = {"keep": "me"}
+        service_clients.clear_unbound_service_accounts(self.api, "token", accounts)
+        self.assertEqual(self.writes, [])
+
     def test_no_accounts_touch_nothing(self):
         self.assertEqual(service_clients.ensure_service_accounts(self.api, "token", []), [])
         self.api.request.assert_not_called()
@@ -112,10 +130,11 @@ class ServiceClientTests(unittest.TestCase):
 
 class AppClientsModeTests(unittest.TestCase):
     @patch("app_clients.authenticate", return_value="token")
+    @patch("service_clients.clear_unbound_service_accounts")
     @patch("service_clients.ensure_service_accounts", return_value=[])
     @patch("service_clients.ensure_role_scopes", return_value=["velotime.webui"])
     @patch("app_clients.ensure_service_clients_full_scope")
-    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, authenticate):
+    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, unbound, authenticate):
         import app_clients
         api = Mock()
         written = {}
@@ -142,6 +161,7 @@ class AppClientsModeTests(unittest.TestCase):
         full_scope.assert_not_called()
         role_scopes.assert_called_once()
         accounts.assert_called_once_with(api, "token", [("c", "s")])
+        unbound.assert_called_once_with(api, "token", [("c", "s")])
         self.assertEqual(pending, ["velotime.webui"])
 
 

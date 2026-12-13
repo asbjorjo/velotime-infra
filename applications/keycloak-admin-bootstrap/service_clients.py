@@ -25,6 +25,8 @@ CLIENT_ROLE_SCOPES = {
 }
 MODES = ("full", "mapped")
 FEDERATED_AUTHENTICATOR = "federated-jwt"
+SECRET_AUTHENTICATOR = "client-secret"
+BINDING_ATTRIBUTES = ("jwt.credential.issuer", "jwt.credential.sub")
 
 
 def scope_mode(value):
@@ -104,3 +106,30 @@ def ensure_service_accounts(api, token, clients):
                 actual.get("attributes", {}).get(key) != value for key, value in wanted.items()):
             raise RuntimeError("Service client federation verification failed")
     return pending
+
+
+def clear_unbound_service_accounts(api, token, clients):
+    """Puts listed service clients that are no longer bound back on their secret and drops their binding.
+
+    Keycloak finds a federated client by the assertion's issuer and subject, so a leftover binding on a client whose
+    ServiceAccount also belongs to another client (the Azure clients) makes that lookup pick either one.
+    """
+    bound = {client_id for client_id, _ in clients}
+    for client_id in CLIENT_ROLE_SCOPES:
+        if client_id in bound:
+            continue
+        client = find(api, token, client_id)
+        if client is None:
+            continue
+        attributes = client.get("attributes", {})
+        if client.get("clientAuthenticatorType") != FEDERATED_AUTHENTICATOR and not any(
+                attributes.get(key) for key in BINDING_ATTRIBUTES):
+            continue
+        api.request("PUT", f"{CLIENTS_PATH}/{client['id']}", token, payload={
+            **client, "clientAuthenticatorType": SECRET_AUTHENTICATOR,
+            # Keycloak keeps attributes a PUT leaves out; an empty string removes one.
+            "attributes": {**attributes, **{key: "" for key in BINDING_ATTRIBUTES}}})
+        actual = api.request("GET", f"{CLIENTS_PATH}/{client['id']}", token)
+        if actual.get("clientAuthenticatorType") == FEDERATED_AUTHENTICATOR or any(
+                actual.get("attributes", {}).get(key) for key in BINDING_ATTRIBUTES):
+            raise RuntimeError("Service client unbinding verification failed")
