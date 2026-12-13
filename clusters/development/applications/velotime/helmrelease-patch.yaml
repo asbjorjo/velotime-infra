@@ -87,6 +87,13 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
+      # Service Bus through the Keycloak-brokered managed identity instead of the SAS connection string (VeloTimer
+      # docs/azure-workload-identity-plan.md). Client and tenant IDs come from the Secret (velotime-secrets patch).
+      # Needs a VeloTime chart with azureIdentity; older charts ignore it.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.statistics-processor
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
       replay:
         enabled: false
