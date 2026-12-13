@@ -59,15 +59,15 @@ The `flux-bootstrap` workflow additionally requires:
 - `UPCLOUD_TOKEN`, `UPCLOUD_S3_ACCESS_KEY_ID`, `UPCLOUD_S3_SECRET_ACCESS_KEY` (shared with the core deployment above).
 - `AZURE_CLIENT_SECRET`: Client secret paired with `AZURE_CLIENT_ID`, used by the External Secrets Operator to authenticate to Azure Key Vault.
 
-For each environment that deploys external-dns, populate these secrets in the vault referenced by its `azure-keyvault` `ClusterSecretStore`:
+For each environment that deploys external-dns, Terraform (`terraform/dns-identity`) writes the DNS service principal's
+credentials to the vault referenced by its `azure-keyvault` `ClusterSecretStore`:
 
-- `external-dns-azure-tenant-id`: Azure AD tenant ID for the external-dns service principal.
-- `external-dns-azure-subscription-id`: Subscription containing the Azure DNS zone.
-- `external-dns-azure-resource-group`: Resource group containing the Azure DNS zone; it must match the HelmRelease's `azure-resource-group` argument.
-- `external-dns-azure-client-id`: Client ID of the external-dns service principal.
-- `external-dns-azure-client-secret`: Client secret of the external-dns service principal.
+- `velotime-dns-azure-tenant-id`, `velotime-dns-azure-subscription-id`: tenant and subscription of the DNS zones.
+- `velotime-dns-azure-resource-group`: resource group of the DNS zones; it must match the HelmRelease's `azure-resource-group` argument.
+- `velotime-dns-azure-client-id`: client ID of the DNS service principal.
+- `velotime-dns-azure-client-secret`: its client secret, written by the DNS Secret Rotation workflow (see [DNS service principal](#dns-service-principal)).
 
-The external-dns service principal needs `Reader` on the resource group and `Contributor` or `DNS Zone Contributor` on the DNS zone. Within the infrastructure layer, `external-dns-secrets` waits for both `external-dns-namespace` and the shared store (`external-secrets-crs`), then its ExternalSecret renders these values into the `external-dns/external-dns-azure-config` Secret's `azure.json` key. The external-dns Kustomization waits for `external-dns-secrets` before reconciling its HelmRelease; OpenTofu no longer creates the namespace or configuration Secret. The shared store does not depend on external-dns.
+The external-dns service principal needs `Reader` on the resource group and `Contributor` or `DNS Zone Contributor` on the DNS zone. Within the infrastructure layer, `external-dns-secrets` waits for both `external-dns-namespace` and the shared store (`external-secrets-crs`), then its ExternalSecret renders these values into the `external-dns/external-dns-azure-config` Secret's `azure.json` key; Reloader restarts external-dns when a rotated secret syncs. The external-dns Kustomization waits for `external-dns-secrets` before reconciling its HelmRelease; OpenTofu no longer creates the namespace or configuration Secret. The shared store does not depend on external-dns.
 
 ### State storage bootstrap
 
@@ -643,8 +643,8 @@ clusters, plus production-only checks. The differences:
   certificate lists `veloti.me` and validates it over DNS-01 (it was covered before the cut-over, while the record
   still pointed at v1): HTTP-01
   cannot validate a name that points elsewhere, so the production `letsencrypt-prod` issuer adds a DNS-01 Azure DNS
-  solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the external-dns service
-  principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `external-dns-azure-client-secret`
+  solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the DNS service
+  principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `velotime-dns-azure-client-secret`
   into `cert-manager/cert-manager-azure-dns`, and the tenant, subscription, resource group and client ID into
   `flux-system/cert-manager-azure-dns-vars`, which the `cert-manager-issuer` Kustomization substitutes into the issuer
   (`postBuild.substituteFrom`; cert-manager takes those as plain fields). cert-manager only writes

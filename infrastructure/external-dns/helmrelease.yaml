@@ -31,6 +31,10 @@ spec:
       - gateway-httproute
     provider:
       name: azure
+    # external-dns reads azure.json only at startup; Reloader restarts it when External Secrets syncs a rotated
+    # client secret (README "DNS service principal").
+    deploymentAnnotations:
+      reloader.stakater.com/auto: "true"
     extraVolumes:
       - name: azure-config-file
         secret:
