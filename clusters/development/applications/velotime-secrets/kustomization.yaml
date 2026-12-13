@@ -48,3 +48,7 @@ patches:
     target:
       kind: ExternalSecret
       name: velotime-messagebus-management
+  - path: keycloak-identity/module-statistics-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
