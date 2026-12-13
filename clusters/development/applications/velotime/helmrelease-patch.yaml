@@ -20,6 +20,12 @@ spec:
       # docs/agent-remote-configuration-plan.md, section 1). In-cluster codes use the chart's http://module-timing-api/.
       agents:
         enrollmentApiUrl: https://api.development.veloti.me/
+      # Ownership events through the Keycloak-brokered managed identity (VeloTimer docs/azure-workload-identity-plan.md).
+      # The agent-token-* SAS rules stay: the API signs agents' tokens with them.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
       # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
       # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
@@ -42,6 +48,11 @@ spec:
         requests:
           cpu: 5m
       replicaCount: 1
+      # Course configuration events through the Keycloak-brokered managed identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.facilities-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       openApi:
         enabled: true
       httpRoute:
@@ -77,6 +88,11 @@ spec:
       messaging:
         consumer:
           maxConcurrentSessions: 16
+      # Service Bus, including the agent subscription reconciler (Data Owner), through the managed identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-processor
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
       replay:
         enabled: false
@@ -135,6 +151,13 @@ spec:
     valkey:
       replicaCount: 0
     messageBusTopology:
+      # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
+      # velotime-messagebus-management Secret. Needs a VeloTime chart with messageBusTopology.azureIdentity: older
+      # charts' schema rejects the key.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.messagebus-topology
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       topics:
         - name: velotime-agent
           subscriptions:

@@ -30,4 +30,22 @@ azure_federated_identities = {
     subject          = "velotime.azure.statistics-processor"
     servicebus_roles = ["Azure Service Bus Data Receiver", "Azure Service Bus Data Sender"]
   }
+  # Data Owner: its agent subscription reconciler creates and deletes control topic subscriptions.
+  timing-processor = {
+    subject          = "velotime.azure.timing-processor"
+    servicebus_roles = ["Azure Service Bus Data Owner"]
+  }
+  timing-api = {
+    subject          = "velotime.azure.timing-api"
+    servicebus_roles = ["Azure Service Bus Data Sender"]
+  }
+  facilities-api = {
+    subject          = "velotime.azure.facilities-api"
+    servicebus_roles = ["Azure Service Bus Data Sender"]
+  }
+  # Data Owner: the topology hook job creates and updates topics, subscriptions and rules.
+  messagebus-topology = {
+    subject          = "velotime.azure.messagebus-topology"
+    servicebus_roles = ["Azure Service Bus Data Owner"]
+  }
 }

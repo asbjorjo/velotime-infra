@@ -468,12 +468,18 @@ Workload Identity does not work. Instead:
 1. A pod's projected service account token (audience: the Keycloak realm issuer) authenticates its own Keycloak client
    (`federated-jwt`, Kubernetes identity provider). `keycloak-admin-bootstrap`'s `keycloak-azure-federation` CronJob
    keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; development's
-   overlay lists the Statistics processor).
+   overlay lists every Service Bus host: Statistics and Timing processors, Timing and Facilities APIs, and the
+   topology hook job's `velotime-messagebus-topology` ServiceAccount).
 2. Keycloak answers with a token whose `aud` is `api://AzureADTokenExchange` and whose `sub` is the client ID.
 3. `terraform/identity` creates one user-assigned managed identity per `azure_federated_identities` entry, a federated
    credential trusting `azure_federation_issuer` with that subject, and its Service Bus data roles on the namespace. It
    writes `velotime-azure-<key>-client-id` and `velotime-azure-tenant-id` to the vault, which the service's
    ExternalSecret adds as `AzureIdentity__ClientId` / `AzureIdentity__TenantId`.
+
+Roles follow what each host does: processors that only consume and publish get Data Receiver/Sender, APIs Data
+Sender, and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
+also stands in for its `MessageBusManagement` connection. The Timing API keeps the `agent-token-*` SAS rules it signs
+agent tokens with, and the vault's SAS connection strings stay until every host runs on its identity.
 
 Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
