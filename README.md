@@ -487,7 +487,8 @@ The same Keycloak mechanism replaces client secrets for calls to our own APIs: a
 `KeycloakOIDCClient` sets `auth.method: federated-jwt`, the `keycloak-app-clients` CronJob binds it to the pod's
 ServiceAccount (`VELOTIME_SERVICE_CLIENT_ACCOUNTS`), and the VeloTime chart's `keycloakIdentity.enabled` makes the app
 send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the deprecated "Full scope allowed" with explicit
-realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`); development runs both.
+realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`), plus the `account` client roles the WebUI needs
+for the Keycloak account API (`CLIENT_CLIENT_ROLE_SCOPES`: linked accounts, username); development runs both.
 
 Keycloak finds a `federated-jwt` client by the token's issuer and subject, so a ServiceAccount can belong to one client
 only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLIENTS` (azure-federation CronJob) makes

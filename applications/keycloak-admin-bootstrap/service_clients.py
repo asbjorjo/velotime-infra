@@ -23,6 +23,12 @@ CLIENT_ROLE_SCOPES = {
     "velotime.webui": ("velotime-admin",),
     "velotime-apps": ("velotime-admin",),
 }
+# Client roles a client's tokens need, by the client that owns them. The WebUI calls the Keycloak account API with the
+# rider's token (linked accounts, username, account linking), which needs the account client's roles; without full
+# scope they only reach the token through these mappings. manage-account brings manage-account-links along.
+CLIENT_CLIENT_ROLE_SCOPES = {
+    "velotime.webui": {"account": ("manage-account", "view-profile")},
+}
 MODES = ("full", "mapped")
 FEDERATED_AUTHENTICATOR = "federated-jwt"
 SECRET_AUTHENTICATOR = "client-secret"
@@ -58,29 +64,55 @@ def realm_role(api, token, name):
         raise
 
 
+def client_role(api, token, owner, name):
+    try:
+        return api.request("GET", f"{CLIENTS_PATH}/{owner['id']}/roles/{quote(name, safe='')}", token)
+    except APIError as error:
+        if error.status == 404:
+            raise RuntimeError("A client role a client scope needs is missing") from error
+        raise
+
+
+def sync_mappings(api, token, path, roles, lookup):
+    """Makes the role scope mappings at path exactly roles (by name); lookup(name) loads a role to add."""
+    current = {role["name"]: role for role in api.request("GET", path, token) or []}
+    missing = [lookup(name) for name in roles if name not in current]
+    extra = [role for name, role in current.items() if name not in roles]
+    if missing:
+        api.request("POST", path, token, payload=missing)
+    if extra:
+        api.request("DELETE", path, token, payload=extra)
+
+
 def ensure_role_scopes(api, token):
-    """Maps each listed client's realm roles, then turns full scope off. Returns the clients not created yet."""
+    """Maps each listed client's realm and client roles, then turns full scope off. Returns the clients not created yet."""
     pending = []
     for client_id, roles in CLIENT_ROLE_SCOPES.items():
         client = find(api, token, client_id)
         if client is None:
             pending.append(client_id)
             continue
-        path = f"{CLIENTS_PATH}/{client['id']}/scope-mappings/realm"
-        current = {role["name"]: role for role in api.request("GET", path, token) or []}
-        missing = [realm_role(api, token, name) for name in roles if name not in current]
-        extra = [role for name, role in current.items() if name not in roles]
+        base = f"{CLIENTS_PATH}/{client['id']}/scope-mappings"
         # Add before turning full scope off, so tokens never lose a role in between.
-        if missing:
-            api.request("POST", path, token, payload=missing)
-        if extra:
-            api.request("DELETE", path, token, payload=extra)
+        sync_mappings(api, token, f"{base}/realm", roles, lambda name: realm_role(api, token, name))
+        owners = {}
+        for owner_id, owner_roles in CLIENT_CLIENT_ROLE_SCOPES.get(client_id, {}).items():
+            owner = find(api, token, owner_id)
+            if owner is None:
+                raise RuntimeError("A client whose roles a client scope needs is missing")
+            owners[owner_id] = (owner, owner_roles)
+            sync_mappings(api, token, f"{base}/clients/{owner['id']}", owner_roles,
+                          lambda name, owner=owner: client_role(api, token, owner, name))
         if client.get("fullScopeAllowed") is not False:
             api.request("PUT", f"{CLIENTS_PATH}/{client['id']}", token, payload={**client, "fullScopeAllowed": False})
-        mapped = {role["name"] for role in api.request("GET", path, token) or []}
+        mapped = {role["name"] for role in api.request("GET", f"{base}/realm", token) or []}
         actual = api.request("GET", f"{CLIENTS_PATH}/{client['id']}", token)
         if mapped != set(roles) or actual.get("fullScopeAllowed") is not False:
             raise RuntimeError("Client role scope verification failed")
+        for owner, owner_roles in owners.values():
+            mapped = {role["name"] for role in api.request("GET", f"{base}/clients/{owner['id']}", token) or []}
+            if mapped != set(owner_roles):
+                raise RuntimeError("Client role scope verification failed")
     return pending
 
 
