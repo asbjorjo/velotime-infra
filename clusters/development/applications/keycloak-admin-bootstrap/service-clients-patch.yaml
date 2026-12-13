@@ -1,0 +1,24 @@
+# Explicit realm role scope mappings instead of the deprecated "Full scope allowed" (Keycloak 26.8), and the service
+# clients that authenticate with their pod's service account token instead of a secret (VeloTimer
+# docs/azure-workload-identity-plan.md, "Keycloak service clients").
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-app-clients
+  namespace: keycloak
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: reconcile
+              env:
+                - name: CLIENT_ROLE_SCOPES
+                  value: mapped
+                - name: VELOTIME_SERVICE_CLIENT_ACCOUNTS
+                  value: >-
+                    [
+                    {"clientId": "velotime.statistics.processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
+                    {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"}
+                    ]

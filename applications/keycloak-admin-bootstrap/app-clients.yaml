@@ -1,5 +1,8 @@
 # Keeps the velotime-apps public client (third-party apps, Authorization Code with PKCE and consent) in shape, and
-# turns on "Full scope allowed" for the operator-managed service clients (the KeycloakOIDCClient CRD cannot).
+# decides which roles the clients' tokens carry: CLIENT_ROLE_SCOPES=full (default) turns on "Full scope allowed" for
+# the operator-managed service clients (the KeycloakOIDCClient CRD cannot); mapped turns it off everywhere listed in
+# service_clients.py (deprecated in Keycloak 26.8) and maps each client's realm roles explicitly.
+# VELOTIME_SERVICE_CLIENT_ACCOUNTS binds service clients to pod ServiceAccounts (federated-jwt).
 # Extra redirect URIs for registered apps go in VELOTIME_APPS_REDIRECT_URIS (comma-separated); both clusters share this base.
 apiVersion: batch/v1
 kind: CronJob

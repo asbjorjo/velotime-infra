@@ -1,0 +1,7 @@
+# The pod's Kubernetes service account token replaces the client secret (VeloTimer docs/azure-workload-identity-plan.md,
+# "Keycloak service clients"). The CR sets the authenticator; the keycloak-app-clients CronJob
+# (VELOTIME_SERVICE_CLIENT_ACCOUNTS) binds the client to its ServiceAccount, which the CRD cannot.
+- op: replace
+  path: /spec/client/auth
+  value:
+    method: federated-jwt
