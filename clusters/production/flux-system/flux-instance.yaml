@@ -21,3 +21,13 @@ spec:
     ref: refs/heads/main
     path: clusters/production
     pullSecret: flux-system
+  # The Flux controllers request 100m CPU each and use ~1-2m (production, 2026-12-11); 20m as on development.
+  kustomize:
+    patches:
+      - target:
+          kind: Deployment
+          labelSelector: app.kubernetes.io/part-of=flux
+        patch: |
+          - op: add
+            path: /spec/template/spec/containers/0/resources/requests/cpu
+            value: 20m

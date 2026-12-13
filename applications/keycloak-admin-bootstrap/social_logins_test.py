@@ -36,12 +36,12 @@ class SocialLoginTests(unittest.TestCase):
     def reconcile(self):
         social_logins.reconcile(self.api, {"client-id": "operator"}, self.accounts)
 
-    def test_creates_only_google_and_facebook_with_safe_defaults(self):
+    def test_creates_only_managed_providers_with_safe_defaults(self):
         self.reconcile()
-        self.assertEqual(set(self.providers), {"google", "facebook"})
-        self.assertEqual([method for method, _, _ in self.writes], ["POST", "POST"])
+        self.assertEqual(set(self.providers), {"google", "facebook", "strava"})
+        self.assertEqual([method for method, _, _ in self.writes], ["POST", "POST", "POST"])
         for alias, provider in self.providers.items():
-            self.assertEqual(provider["providerId"], alias)
+            self.assertEqual(provider["providerId"], social_logins.PROVIDERS[alias][0])
             self.assertTrue(provider["enabled"])
             self.assertFalse(provider["hideOnLogin"])
             self.assertFalse(provider["trustEmail"])
@@ -59,11 +59,52 @@ class SocialLoginTests(unittest.TestCase):
         self.writes.clear()
         self.accounts["google"]["client-secret"] = "rotated-secret"
         self.reconcile()
-        self.assertEqual([method for method, _, _ in self.writes], ["PUT", "PUT"])
+        self.assertEqual([method for method, _, _ in self.writes], ["PUT", "PUT", "PUT"])
         self.assertEqual(self.providers["google"]["internalId"], "original-id")
         self.assertEqual(self.providers["google"]["config"]["hostedDomain"], "example.invalid")
         self.assertEqual(self.providers["google"]["config"]["clientSecret"], "rotated-secret")
         self.assertEqual(self.providers["unrelated"], {"config": {"clientSecret": "unmanaged"}})
+
+    def test_strava_uses_generic_oauth2_broker_with_athlete_claims(self):
+        self.reconcile()
+        strava = self.providers["strava"]
+        self.assertEqual(strava["providerId"], "oauth2")
+        self.assertEqual(strava["displayName"], "Strava")
+        config = strava["config"]
+        self.assertEqual(config["authorizationUrl"], "https://www.strava.com/oauth/authorize")
+        self.assertEqual(config["tokenUrl"], "https://www.strava.com/oauth/token")
+        self.assertEqual(config["userInfoUrl"], "https://www.strava.com/api/v3/athlete")
+        self.assertEqual(config["clientAuthMethod"], "client_secret_post")
+        self.assertEqual(config["defaultScope"], "read")
+        self.assertEqual(config["userIDClaim"], "id")
+        self.assertEqual(config["userNameClaim"], "username")
+        self.assertEqual(config["emailClaim"], "email")
+        self.assertEqual(config["givenNameClaim"], "firstname")
+        self.assertEqual(config["familyNameClaim"], "lastname")
+        self.assertEqual(config["syncMode"], "IMPORT")
+
+    def test_existing_hand_configured_strava_is_adopted_and_keeps_extra_settings(self):
+        self.providers["strava"] = {
+            "alias": "strava",
+            "providerId": "oauth2",
+            "internalId": "hand-made",
+            "storeToken": True,
+            "config": {"clientSecret": "old", "pkceEnabled": "true", "fullNameClaim": "name"},
+        }
+        self.reconcile()
+        strava = self.providers["strava"]
+        self.assertIn(("PUT", f"{social_logins.BASE_PATH}/strava"), [(m, p) for m, p, _ in self.writes])
+        self.assertEqual(strava["internalId"], "hand-made")
+        self.assertFalse(strava["storeToken"])
+        self.assertEqual(strava["config"]["pkceEnabled"], "true")
+        self.assertEqual(strava["config"]["fullNameClaim"], "name")
+        self.assertEqual(strava["config"]["clientSecret"], "strava-secret")
+
+    def test_strava_alias_of_another_provider_type_fails_without_overwriting(self):
+        self.providers["strava"] = {"providerId": "oidc", "config": {}}
+        with self.assertRaises(RuntimeError):
+            self.reconcile()
+        self.assertNotIn("strava", [p.rsplit("/", 1)[-1] for _, p, _ in self.writes])
 
     def test_non_404_errors_do_not_create_providers(self):
         for status in (401, 403, 429, 500, 503):

@@ -1,0 +1,60 @@
+# Points the velotime realm at the VeloTime login theme with English and Norwegian (realm_settings.py). The realm
+# import only applies to a new realm, so existing realms get these here. Does nothing while Keycloak runs an image
+# without the theme.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-realm-settings
+  namespace: keycloak
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reconcile
+              image: python:3.13.9-alpine3.22
+              command:
+                - python3
+                - -B
+                - /scripts/realm_settings.py
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: operator-credentials
+                  mountPath: /credentials/operator
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: keycloak-admin-bootstrap
+            - name: operator-credentials
+              secret:
+                secretName: keycloak-admin

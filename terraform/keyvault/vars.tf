@@ -46,6 +46,26 @@ variable "database_port" {
   type        = string
 }
 
+variable "database_pool_port" {
+  description = "PgBouncer pool port for velotimedb, stored in the vault as velotime-database-pool-port."
+  type        = string
+}
+
+variable "database_pool_name" {
+  description = "PgBouncer pool name for velotimedb (the database name clients use), stored in the vault as velotime-database-pool-name."
+  type        = string
+}
+
+variable "keycloak_database_pool_port" {
+  description = "PgBouncer pool port for the Keycloak database, stored in the vault as keycloak-database-pool-port."
+  type        = string
+}
+
+variable "keycloak_database_pool_name" {
+  description = "PgBouncer pool name for the Keycloak database, stored in the vault as keycloak-database-pool-name."
+  type        = string
+}
+
 variable "database_admin_database" {
   description = "Database instance's admin maintenance database, stored in the vault as velotime-database-admin-database."
   type        = string
@@ -123,4 +143,41 @@ variable "termination_protection" {
   description = "Protect resources from deletion and shutdown"
   type        = bool
   default     = false
+}
+
+variable "write_messagebus_secrets" {
+  default     = false
+  description = "Write velotime-messagebus and velotime-messagebus-management from the Terraform-managed namespace. Leave false where they were set by hand (development)."
+  type        = bool
+}
+
+variable "messagebus_connection_string" {
+  default     = null
+  description = "Runtime Service Bus connection string (Listen, Send), stored in the vault as velotime-messagebus."
+  type        = string
+  sensitive   = true
+}
+
+variable "messagebus_management_connection_string" {
+  default     = null
+  description = "Manage-rights Service Bus connection string, stored in the vault as velotime-messagebus-management."
+  type        = string
+  sensitive   = true
+}
+
+variable "agent_token_send_connection_string" {
+  description = "Connection string of the agent-token-send rule (Send only), stored in the vault as velotime-agent-token-send."
+  type        = string
+  sensitive   = true
+}
+
+variable "agent_token_listen_connection_string" {
+  description = "Connection string of the agent-token-listen rule (Listen only), stored in the vault as velotime-agent-token-listen."
+  type        = string
+  sensitive   = true
+}
+
+variable "kubernetes_cluster_id" {
+  description = "UUID of the UKS cluster, stored in the vault as upcloud-cluster-id for the production replay node sizer."
+  type        = string
 }

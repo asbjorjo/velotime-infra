@@ -6,3 +6,8 @@ spec:
   values:
     gatewayAPI:
       enabled: true
+      # Frozen-node routing (2026-12-10): externalTrafficPolicy Local gives the gateway Service a healthCheckNodePort
+      # that each node's cilium-agent answers, and the UpCloud CCM points the load balancer's HTTP health check at it
+      # (clusters/*/infrastructure/gateway/patch-upcloud-annotations.yaml). A frozen node stops answering and leaves
+      # the load balancer within seconds. Envoy runs on every node, so Local only keeps traffic on the receiving node.
+      externalTrafficPolicy: Local

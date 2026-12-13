@@ -1,0 +1,10 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: velotime-migration
+  namespace: flux-system
+spec:
+  values:
+    global:
+      # No image tag: the chart from ocirepository.yaml names its own release's images.
+      oidcAuthority: https://auth.veloti.me/

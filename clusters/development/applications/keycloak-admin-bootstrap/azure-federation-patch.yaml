@@ -1,0 +1,31 @@
+# Keycloak-brokered Azure identities (VeloTimer docs/azure-workload-identity-plan.md): each Service Bus host's
+# ServiceAccount authenticates its own velotime.azure.<host> client, whose tokens the matching managed identity from
+# terraform/identity (development.tfvars azure_federated_identities) trusts.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-azure-federation
+  namespace: keycloak
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: reconcile
+              env:
+                - name: AZURE_FEDERATED_CLIENTS
+                  value: >-
+                    [
+                    {"clientId": "velotime.azure.timing-processor", "serviceAccount": "velotime:velotime-module-timing-processor"},
+                    {"clientId": "velotime.azure.timing-api", "serviceAccount": "velotime:velotime-module-timing-api"},
+                    {"clientId": "velotime.azure.facilities-api", "serviceAccount": "velotime:velotime-module-facilities-api"},
+                    {"clientId": "velotime.azure.messagebus-topology", "serviceAccount": "velotime:velotime-messagebus-topology"}
+                    ]
+                # The Statistics processor's ServiceAccount authenticates its API client (Keycloak binds a ServiceAccount
+                # to one client), which gets the Azure audience and subject from this optional scope instead.
+                - name: AZURE_SHARED_CLIENTS
+                  value: >-
+                    [
+                    {"scope": "velotime.azure.statistics-processor", "clientId": "velotime.statistics.processor"}
+                    ]

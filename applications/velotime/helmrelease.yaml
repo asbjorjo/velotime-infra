@@ -9,15 +9,10 @@ spec:
   targetNamespace: velotime
   storageNamespace: velotime
   timeout: 10m
-  chart:
-    spec:
-      chart: ./charts/velotime
-      sourceRef:
-        kind: GitRepository
-        name: velotime
-        namespace: flux-system
-      interval: 1h
-      reconcileStrategy: "Revision"
+  chartRef:
+    kind: OCIRepository
+    name: velotime-chart
+    namespace: flux-system
   install:
     remediation:
       retries: 3
@@ -54,6 +49,17 @@ spec:
     bootstrap:
       enabled: true
       existingSecret: velotime-bootstrap
+    # Schema migrations connect directly; the services go through the PgBouncer pool (transaction mode).
+    migrationJobs:
+      domains:
+        facilities: {existingSecret: velotime-migration-database}
+        statistics: {existingSecret: velotime-migration-database}
+        timing: {existingSecret: velotime-migration-database}
+        profiles: {existingSecret: velotime-migration-database}
+        notifications: {existingSecret: velotime-migration-database}
+        displays: {existingSecret: velotime-migration-database}
+        access: {existingSecret: velotime-migration-database}
+        export: {existingSecret: velotime-migration-database}
     messageBusTopology:
       existingSecret:
         name: velotime-messagebus-management

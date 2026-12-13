@@ -1,0 +1,56 @@
+# metrics-server serves the Kubernetes resource metrics API (metrics.k8s.io) behind `kubectl top` and CPU/memory
+# autoscaling. UpCloud Managed Kubernetes does not ship it.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics-server
+  namespace: kube-system
+spec:
+  interval: 1h
+  releaseName: metrics-server
+  targetNamespace: kube-system
+  storageNamespace: kube-system
+  timeout: 5m
+  chart:
+    spec:
+      chart: metrics-server
+      version: "3.14.0"
+      sourceRef:
+        kind: HelmRepository
+        name: metrics-server
+        namespace: flux-system
+      interval: 1h
+  install:
+    remediation:
+      retries: 0
+  upgrade:
+    remediation:
+      retries: 0
+  values:
+    # UpCloud kubelet serving certificates carry no IP SANs, so metrics-server cannot verify them
+    # (https://upcloud.com/docs/guides/install-metrics-server-upcloud-managed-kubernetes/). The connection stays TLS
+    # inside the cluster; only the kubelet certificate check is skipped, as the node collector's kubeletstats does.
+    args:
+      - --kubelet-insecure-tls
+    # High availability as upstream recommends: two replicas on different nodes, and a disruption budget that keeps
+    # one serving during node drains. The API server's --enable-aggregator-routing is not settable on the managed
+    # control plane and is optional.
+    replicas: 2
+    # The chart requests 100m CPU and 200Mi per replica; production measured ~2m and ~26-38Mi (2026-12-08/11).
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: metrics-server
+                app.kubernetes.io/instance: metrics-server

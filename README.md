@@ -14,9 +14,11 @@ covered by this configuration and must be maintained separately.
 Workflows use GitHub [deployment environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment):
 
 - Pull requests to `main` or `production` run `tofu -chdir=terraform fmt -check` and `tofu -chdir=flux-bootstrap fmt -check` only.
-- Pushes to `main` run the core `terraform/` deployment (development plan and apply, then production plan, then production apply after manual approval). After each environment's core apply succeeds, that environment's `flux-bootstrap/` deployment runs plan and apply automatically.
+- Pushes to `main` run the core `terraform/` deployment for development, then production, through the reusable [`tofu-deploy.yml`](.github/workflows/tofu-deploy.yml). After each environment's core deployment succeeds, that environment's `flux-bootstrap/` deployment runs.
+- The plan job saves the plan (`tofu plan -out`), shows it in the job summary (a `Plan:` line plus the full plan under a fold), and stores the saved plan and the provider lock file in the environment's state bucket under `velotime-infra/plans/<run id>-<attempt>/`. The apply job fetches them, initialises with that lock file (`-lockfile=readonly`), runs `tofu apply` on exactly that plan, and then removes it. If the state changed after the plan, the apply fails as stale; re-run the whole workflow to plan again. When the plan has no changes, the apply job is skipped. Plans are not stored as workflow artifacts because saved plans can hold secret values and this repository is public.
+- The Flux bootstrap job plans with `-out`, shows the plan in its summary, and applies that saved plan in the same job, because the runner's IP is only allowed on the cluster API while the job runs.
 
-The core `terraform/` deployment uses the `production-approval` gate. Configure required reviewers on `production-approval` so production apply pauses after a successful production plan. The `flux-bootstrap/` deployment does not require a separate production approval; it runs after the already-approved production core apply succeeds. Keep Terraform variables and secrets on the `development` and `production` environments; if production plan should run automatically, do not put required reviewers on the `production` environment itself.
+Production is gated by required reviewers on the `production` GitHub Environment. Each production job that uses it (plan, apply, and the Flux bootstrap) waits for approval, so read the production plan in the plan job's summary before approving the apply job. Keep Terraform variables and secrets on the `development` and `production` environments.
 
 Each deployment job's GitHub Environment is used as the state bucket name and selects a committed variable file:
 
@@ -25,7 +27,7 @@ Each deployment job's GitHub Environment is used as the state bucket name and se
 
 The core Terraform files define the environment basename, zone, network, and resource plans. The Flux bootstrap files define the environment selected for Flux synchronization and the bootstrap revision. Add matching files in both locations before deploying a new environment.
 
-PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Both environments configure `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Review an environment-specific plan before applying this migration to an existing database.
+PostgreSQL uses componentized database plans (UpCloud provider >= 5.46.0): `database_plan_compute`, `database_plan_node_count`, `database_plan_storage_gib`, and `database_plan_backups` replace the legacy `database_plan` input. Development configures `rdb.development.1CPU-1GB`, one node, 10 GiB of storage per node, and the `mini` backup tier. Production configures `rdb.standard.2CPU-8GB`, one node, 100 GiB of storage, and the `regular` backup tier (15-day point-in-time recovery), with three `STARTER-2xCPU-8GB` worker nodes (with one drained for an upgrade, memory requests fill ~61% of the other two; see [Production replay nodes](#production-replay-nodes) for the move from four `CLOUDNATIVE-2xCPU-4GB` nodes). Production's database maintenance window is Monday 23:00 UTC (`database_maintenance_window_dow`/`_time`), which is 00:00 Oslo on Tuesday in winter and 01:00 in summer; development keeps UpCloud's default. `termination_protection` covers the database and cache as well as the Key Vault. Review an environment-specific plan before applying this migration to an existing database.
 
 ### Environment Configuration
 
@@ -67,6 +69,37 @@ For each environment that deploys external-dns, populate these secrets in the va
 
 The external-dns service principal needs `Reader` on the resource group and `Contributor` or `DNS Zone Contributor` on the DNS zone. Within the infrastructure layer, `external-dns-secrets` waits for both `external-dns-namespace` and the shared store (`external-secrets-crs`), then its ExternalSecret renders these values into the `external-dns/external-dns-azure-config` Secret's `azure.json` key. The external-dns Kustomization waits for `external-dns-secrets` before reconciling its HelmRelease; OpenTofu no longer creates the namespace or configuration Secret. The shared store does not depend on external-dns.
 
+### State storage bootstrap
+
+[`scripts/bootstrap-state-storage.sh`](scripts/bootstrap-state-storage.sh) sets up the OpenTofu state storage that `BACKEND_ENDPOINT`, `BACKEND_REGION`, `UPCLOUD_S3_ACCESS_KEY_ID`, and `UPCLOUD_S3_SECRET_ACCESS_KEY` point at. It uses `upctl` for the Object Storage service, buckets, users, and access keys, and the UpCloud API for inline user policies, which `upctl` does not cover. It creates or reuses:
+
+- one Managed Object Storage service, `velotime-infra-state` (region `europe-1`, public endpoint), shared by all environments;
+- per environment: a bucket named after the environment (the workflows use `bucket=<environment>`), a user `velotime-infra-<environment>`, an inline policy `velotime-infra-<environment>-state` that allows list/read/write/delete on that bucket only, and an access key;
+- in the GitHub environment of the same name: variables `BACKEND_ENDPOINT` and `BACKEND_REGION`, and secrets `UPCLOUD_S3_ACCESS_KEY_ID` and `UPCLOUD_S3_SECRET_ACCESS_KEY`.
+
+It needs `UPCLOUD_TOKEN` (an API token allowed to manage Object Storage), `upctl`, `curl`, `jq`, `gh` (signed in with admin access to this repository), and the `aws` CLI. It never creates or edits GitHub environments, so their protection rules stay as they are; create missing environments first. Reruns are safe: existing buckets and users are kept, the inline policy is rewritten, and a user that already has an access key is left alone unless `--rotate-key` is given. `--rotate-key` verifies bucket access with the new key, stores it in GitHub, then deletes the older keys.
+
+Before it writes GitHub settings, the script verifies that the new key can access the bucket, then checks that the bucket holds `velotime-infra/terraform.tfstate` and `velotime-infra/flux-bootstrap.tfstate`. Pointing an environment that has been applied at an empty bucket would make the next plan try to recreate everything. If either check fails, it deletes the new key and changes nothing in GitHub. Pass `--allow-empty-state` only for an environment that has never been applied; it skips the state-file check but still verifies bucket access.
+
+Moving an environment that already has state (development today) is an operational change: hold the `main` deploy workflow while doing it.
+
+1. `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --skip-github development` creates the service, bucket, user, and policy, and prints a new key once.
+2. Copy the state objects from the old bucket to the new one, using the old key for the download and the printed key for the upload:
+
+   ```sh
+   AWS_ACCESS_KEY_ID=<old key> AWS_SECRET_ACCESS_KEY=<old secret> \
+     aws s3 cp s3://development/velotime-infra/ ./state-backup/ --recursive \
+     --endpoint-url https://spfj4.upcloudobjects.com --region europe-1
+   AWS_ACCESS_KEY_ID=<new key> AWS_SECRET_ACCESS_KEY=<new secret> \
+     aws s3 cp ./state-backup/ s3://development/velotime-infra/ --recursive \
+     --endpoint-url <new endpoint> --region europe-1
+   ```
+
+3. `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --rotate-key development` finds the state, writes the GitHub settings with a fresh key, and deletes the printed key.
+4. Run the development plan and check that it shows no changes before removing the old bucket. Keep `./state-backup/` out of git and delete it afterwards.
+
+For an environment that has never been applied (production today), run `UPCLOUD_TOKEN=... scripts/bootstrap-state-storage.sh --allow-empty-state production`.
+
 ### Development Keycloak telemetry
 
 The [development Keycloak overlay](clusters/development/services/keycloak/)
@@ -96,20 +129,20 @@ at the monitoring destination. Offline rendering does not verify delivery.
 To roll back, revert the development overlay changes and reconcile; allow for
 another Keycloak and collector rollout.
 
-### Development database and cache metrics
+### Production database and cache metrics
 
-The development [database collector](clusters/development/database-opentelemetry-collector/)
+The production [database collector](clusters/production/database-opentelemetry-collector/)
 adds a separate `database-telemetry` OpenTelemetry collector in
 `velotime-instrumentation`. Every 30 seconds it scrapes
-`http://<database-host>:9273/metrics` and `http://<cache-host>:9273/metrics`,
+`https://<database-host>:9273/metrics` and `https://<cache-host>:9273/metrics`,
 using the existing `velotime-database-host` and `velotime-cache-host` vault
 secrets. Metrics are exported via OTLP to the existing VeloTime telemetry
 collector at `telemetry-collector.velotime-instrumentation.svc.cluster.local:4317`,
 which forwards them to its configured destination. Its logs, metrics, and traces
 pipelines are unchanged.
 
-Before reconciling development, an operator must configure the metrics endpoints
-and provision these secrets in the development Azure Key Vault:
+Before reconciling production, an operator must configure the metrics endpoints
+and provision these secrets in the production Azure Key Vault:
 
 - `database-metrics-user` and `database-metrics-password`: database metrics basic auth.
 - `cache-metrics-user` and `cache-metrics-password`: cache metrics basic auth.
@@ -119,8 +152,13 @@ must match the endpoints' metrics credentials, not the database/cache login
 credentials. The `database-metrics` ExternalSecret reads them through the shared
 `azure-keyvault` store into a Kubernetes Secret consumed by the new collector.
 Allow the collector's network access to both endpoints on port 9273.
-HTTP basic auth sends credentials unencrypted; this configuration intentionally
-uses HTTP and requires a trusted network path.
+Terraform keeps both endpoints off the public Internet
+(`public_access_prometheus = false`); the collector reaches them over the private
+network. The metrics credentials themselves are set in the UpCloud console; the
+provider and `upctl` have no setting for them.
+The scrapes use HTTPS but skip certificate verification
+(`insecure_skip_verify`), so the basic-auth credentials are encrypted in transit
+but the endpoints' identity is not checked; keep the network path trusted.
 
 The database collector has its own root-level Flux Kustomization outside the
 deployment layers. It waits for the services layer (including the existing
@@ -132,108 +170,225 @@ After rotating credentials or changing hostnames, wait for the ExternalSecret to
 refresh (up to one hour), then restart the collector to reload its environment:
 
 ```sh
-kubectl --context <development-context> -n velotime-instrumentation \
+kubectl --context <production-context> -n velotime-instrumentation \
   rollout restart deployment/database-telemetry-collector
 ```
 
-### Development node, cluster, and container logs
+### Production node and cluster metrics
 
-Two independent, development-only root Flux Kustomizations add a node Collector
+Two independent, production-only root Flux Kustomizations add a node Collector
 DaemonSet and a single-replica cluster-state Collector Deployment. Each waits for
 the services layer, checks its generated workload, and has no dependants. The
-existing gateway, its external transport, production configuration, and the
-database/cache collector are unchanged.
+existing gateway, its external transport, and the database/cache collector are
+unchanged. Development runs none of the standalone database, node, or cluster
+collectors.
 
-Both new root Kustomizations are committed with `spec.suspend: true`, so Flux
-will not create either Collector or its RBAC until the development log paths,
-permissions, and duplicate-log inventory have been verified. After completing
-the prerequisites below, set `suspend: false` for each Kustomization to begin
-the development rollout.
+Both Collectors use the Kubernetes Collector distribution pinned to `0.162.0`
+and collect metrics only; neither collects container logs.
 
-The node Collector uses the Kubernetes Collector distribution pinned to `0.162.0`
-(the distribution and component list were verified against the running
-development Collector). It collects kubelet node/pod/container/volume metrics,
-host CPU, disk, filesystem, memory, and network metrics, and stdout/stderr files
-from `/var/log/pods` across namespaces except `velotime`. The cluster Collector
-uses the `k8s_cluster` receiver for cluster-state metrics. Both send OTLP to the
-existing `telemetry-collector.velotime-instrumentation` service. Requests and
-limits are set per Collector. At inspection time, development had two amd64
-nodes with one CPU and about 3.7 GiB allocatable memory each. Recheck node capacity and
-admission policy before rollout.
+- The **node Collector** uses the `kubeletstats` receiver for kubelet
+  node/pod/container/volume metrics and the `hostmetrics` receiver for host CPU,
+  disk, filesystem, memory, and network metrics. It mounts the host root
+  read-only at `/hostfs` and runs as root only to read it; it drops all Linux
+  capabilities, disables privilege escalation, and has a read-only root
+  filesystem. Its service account may get nodes and `nodes/stats` and get, list,
+  and watch pods.
+- The **cluster Collector** uses the `k8s_cluster` receiver for cluster-state
+  metrics (node conditions, allocatable resources, workload state) and runs as a
+  non-root user.
 
-**Do not enable the development Flux components until the runtime prerequisites
-and duplicate-log inventory below are verified.** The current cluster inspection
-confirmed containerd and the kubelet version, but did not inspect node
-`/var/log/pods` contents, CRI log formatting, file permissions, or host filesystem
-layout. Confirm that these paths and read-only mounts work on every eligible
-node, and that policy permits a root-running but non-privileged agent with
-read-only host mounts. The agent runs as root only to read host log files; it
-drops all Linux capabilities, disables privilege escalation, and has a
-read-only root filesystem. The host root and pod-log directory are mounted
-read-only. Node-level kubelet/host metrics and logs may be incomplete if these
-assumptions do not hold.
+Both send OTLP to the existing `telemetry-collector.velotime-instrumentation`
+service, which upserts `deployment.environment.name=production`. Requests and limits
+are set per Collector (256 MiB request, 512 MiB limit).
 
 The kubeletstats receiver authenticates with its service-account token but skips
-server certificate verification because the kubelet uses a private CA. TLS
-encryption without identity verification still permits kubelet impersonation,
-credential exposure, and metric tampering. The Collector-to-gateway connection
-also uses the existing plaintext OTLP transport; the gateway currently forwards
-to its existing external endpoint without transport changes. This exposes
-cluster-wide log contents and metrics to network observation and modification.
-Confirm the destination and network path are trusted before enabling log export.
+server certificate verification because the kubelet uses a private CA (UpCloud
+kubelet certificates also have no IP SANs; metrics-server skips the same check).
+TLS without identity verification still permits kubelet impersonation and metric
+tampering. The Collector-to-gateway connection uses the existing plaintext OTLP
+transport inside the cluster.
 
-Filelog starts at the end of files when first discovered and keeps no persistent
-checkpoints. A Collector restart can skip log records; bounded in-memory export
-queues can also lose data during prolonged backend failure or saturation.
-Delivery is not exactly once, and retries can result in duplicates. Collected
-log bodies are not redacted: arbitrary application logs can contain credentials,
-personal data, or other secrets, and metadata exclusions are not a redaction or
-security boundary.
+After reconciliation, check that the DaemonSet is ready on every node and the
+cluster Collector has exactly one ready replica, inspect receiver/exporter error
+and dropped-record metrics, and confirm node and cluster metrics arrive at the
+monitoring destination. Offline layout tests do not verify delivery.
 
-The node Collector always excludes files for its own and the cluster Collector's
-generated pods. Other OTLP-log exclusions require an explicit pod-template
-annotation:
-
-```yaml
-telemetry.velotime.io/otlp-logs: "true"
-```
-
-Add it only after confirming that the workload actually emits the same log
-events over OTLP and verifying the pod annotation is visible to the Collector.
-The current development pod inspection found .NET auto-instrumentation on some
-workloads, but did not establish that they emit OTLP logs. The `velotime`
-namespace is excluded wholesale; workloads in other namespaces are not
-pre-excluded.
-Missing Kubernetes metadata is marked on the log resource and does not trigger a
-workload exclusion, so duplicates may pass until the metadata or inventory is
-corrected. Recheck this inventory whenever workload logging changes.
-
-Before enabling Flux, verify the on-node log paths and permissions, confirm
-service-account authorization to kubelet `/stats/summary` and the Kubernetes API,
-and verify the node-to-gateway and gateway-to-backend network paths. After
-reconciliation, check that the DaemonSet is ready on every eligible node and the
-cluster Collector has exactly one ready replica; inspect receiver/exporter error
-and dropped-record metrics, confirm expected node/cluster metrics and workload
-metadata, and check included/excluded test workloads. Observe resource use,
-backend delivery, restart loss, queue saturation, and unchanged application
-traces/database metrics before expanding use. No live Collector rollout or
-end-to-end backend validation was performed for this change.
-
-To roll back, revert or remove the two standalone entries from the development
+To roll back, revert or remove the two standalone entries from the production
 root Kustomization and let Flux prune their Collector resources and RBAC. Do not
 hand-delete Flux-owned resources. The existing gateway and database/cache
 collector remain independently managed.
+
+### Production replay nodes
+
+Production has two UpCloud node groups (`terraform/cluster`):
+
+- Worker groups from `cluster_node_groups` (group name → plan and node count), fixed size: nothing autoscales them;
+  change a count and apply to resize. Production runs `main` (3 × `STARTER-2xCPU-8GB`); it
+  replaced `default` (4 × `CLOUDNATIVE-2xCPU-4GB`) on 2026-12-11. UpCloud can't change a group's plan in place, so a plan change adds a group under a new
+  name, drains the old group and then removes its entry. Groups other than `default` label their nodes
+  `velotime.app/node-pool=<name>`; `default` keeps its original labels so it isn't replaced. Development runs `main`
+  (1 × `STARTER-4xCPU-8GB`); it replaced `default` (2 × `CLOUDNATIVE-1xCPU-4GB`) on 2026-12-11. With one node, every
+  development pod restarts when that node is upgraded or replaced, and Cilium runs a single operator replica.
+
+Moving production from `default` to `main`:
+
+1. Apply with both groups in `cluster_node_groups`. `main` comes up next to `default`; nothing moves yet.
+2. Cordon the old nodes (the only workers without a `velotime.app/node-pool` label), then drain them one at a time,
+   so PodDisruptionBudgets keep one replica of every service serving:
+
+   ```sh
+   kubectl cordon -l '!velotime.app/node-pool'
+   for node in $(kubectl get nodes -l '!velotime.app/node-pool' -o name); do
+     kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+   done
+   ```
+
+3. Check that only DaemonSet pods are left on them
+   (`kubectl get pods -A -o wide --field-selector spec.nodeName=<node>`), then remove `default` from
+   `cluster_node_groups` and apply. UpCloud deletes the group and its nodes.
+- `replay`: **0 to 2** `STARTER-4xCPU-8GB` nodes, only while replay pods run (one holds all six replay pods). Its nodes carry the label and the
+  `NoSchedule` taint `velotime.app/node-pool=replay`, so only pods that select and tolerate it land there: the
+  Timing and Statistics replay lanes (`velotime-module-{timing,statistics}-processor-replay`, which KEDA scales from 0
+  on replay messages and background recomputes). A Flux post-renderer in
+  [the production HelmRelease patch](clusters/production/applications/velotime/helmrelease-patch.yaml) adds the
+  label, nodeSelector and toleration, so it works with every pinned chart. The node telemetry collector tolerates the
+  taint too. Development has no replay group (`cluster_replay_node_group` is unset).
+
+UpCloud's Cluster Autoscaler fork cannot scale a group to or from zero (it rejects a `--nodes` minimum of 0 and has
+no node template for an empty group), so production runs a small sizer instead of it
+([replay-nodes](clusters/production/replay-nodes)): a CronJob in `kube-system` that runs
+[size-replay-nodes.sh](clusters/production/replay-nodes/size-replay-nodes.sh) once a minute and sets the group's
+size through the UpCloud API:
+
+- replay pods (label `velotime.app/node-pool=replay`) exist and the group is empty: **1** node;
+- pods are `Unschedulable` while every replay node is Ready: **one more**, up to 2;
+- no replay pods for **5 minutes** (after KEDA's own cooldown): **0**.
+
+It never removes one node of two while replays run (UpCloud would choose which node goes), and it does nothing
+while the group is changing size. A new node takes a few minutes, so a replay starts that much later. Cost: about
+€0.03 an hour per replay node (Starter includes its disk), only while it exists. Changing
+`cluster_replay_node_plan` replaces the group: apply it while no replay runs.
+
+The sizer reads `UPCLOUD_CLUSTER_ID` and `UPCLOUD_TOKEN` from the `upcloud-replay-node-sizer` Secret in
+`kube-system`, which an ExternalSecret fills from the vault:
+
+- `upcloud-cluster-id`: written by `terraform/keyvault` from the cluster module.
+- `upcloud-autoscaler-token`: an UpCloud API token, **set by hand**, because the provider cannot create tokens (named
+  for the cluster autoscaler it was first made for). Create it in the UpCloud console (API tokens) for a user that
+  can manage Kubernetes clusters, limit it to the cluster's NAT egress IP if you like, and store it with
+  `az keyvault secret set --vault-name velotime-production --name upcloud-autoscaler-token --file <file>`.
+  Tokens last at most 365 days: set a reminder to rotate it. Each run reads the Secret afresh.
+
+It is a standalone root Flux Kustomization that waits for the infrastructure layer and has no dependants, so a
+missing or expired token fails only the sizer's Jobs and never holds back the layers. Without a working sizer the
+replay pods stay Pending; scale the group by hand with `upctl kubernetes nodegroup scale` or the console.
+
+Check it with `kubectl -n kube-system logs job/<latest replay-node-sizer job>` (each run logs the group size and the
+replay pods it saw), `kubectl get nodes -l velotime.app/node-pool=replay` and
+`kubectl -n kube-system get configmap replay-node-sizer-state -o yaml` (the idle clock).
 
 ### Azure Key Vault (`terraform/keyvault`)
 
 The VeloTimer message-bus topology Helm hook needs a separate Key Vault secret
 named `velotime-messagebus-management` containing a Service Bus connection string
 with Manage rights. Do not reuse the runtime `velotime-messagebus` credential.
+
+The Service Bus namespace itself is `terraform/servicebus`: `velotime-<basename>` in the
+`velotime-infra-<basename>` resource group, `Standard` tier, region `servicebus_location` (Norway East),
+with `prevent_destroy` so a plan that would replace it fails. Topics and subscriptions stay with the chart's
+topology Job. In production Terraform also creates the access rules `velotime` (Listen, Send) and
+`velotime-management` (Manage) and writes their connection strings to `velotime-messagebus` and
+`velotime-messagebus-management`. Development's namespace and both secrets were created by hand:
+`servicebus_import_existing = true` imports the namespace (a no-op once it is in state) and
+`servicebus_manage_secrets = false` leaves the hand-set secrets alone.
 The `velotime-secrets` ExternalSecret syncs it into the
 `velotime-messagebus-management` Kubernetes Secret under the
 `ConnectionStrings__MessageBusManagement` key, which the chart's topology Job
 reads. Provision this credential in each environment's Key Vault before
 installing or upgrading the chart.
+
+#### Backing up operator-managed secrets
+
+Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, production's `upcloud-autoscaler-token`, and development's hand-set
+`velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
+environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
+writes for that environment (including the `count`-guarded Service Bus secrets, resolved through
+`terraform/environments/<env>.tfvars`), and exports the rest with their values as JSON:
+
+```sh
+az login
+scripts/export-unmanaged-keyvault-secrets.sh --names-only          # names only, both environments
+scripts/export-unmanaged-keyvault-secrets.sh -o ~/velotime-vault-backup.json production
+```
+
+The export is **plaintext**. The script refuses output paths inside this repository and creates the
+file with mode 600; store it encrypted and delete it afterwards. `--list-managed` prints the
+Terraform-managed names without Azure access, and `tests/keyvault_export_test.py` checks the parser.
+
+#### Archiving the legacy v1 databases
+
+Before VeloTimer v1 is decommissioned, `scripts/dump-legacy-databases.sh` dumps the two databases
+`Users.Migration` read, using the same `velotimerdb` and `velotimeridentitydb` connection strings:
+
+- `velotimer` (v1 PostgreSQL, passings in `velotimer.passing`): `pg_dump --format=custom`, one
+  consistent snapshot, verified with `pg_restore --list` (the `.toc` file next to the dump).
+- `identity` (v1 ASP.NET Identity on Azure SQL Database): Azure SQL has no `BACKUP TO DISK`, so it is
+  exported with SqlPackage to a `.bacpac`. An export is not transactionally consistent: run it with
+  v1 stopped, or export a copy made with `az sql db copy`. The server firewall must allow your IP.
+
+```sh
+az login
+scripts/dump-legacy-databases.sh --from-keyvault production -o ~/velotimer-v1-archive
+# or with connection strings in the environment (ADO.NET form, read without echo):
+read -rs VELOTIMERDB && export VELOTIMERDB
+read -rs VELOTIMERIDENTITYDB && export VELOTIMERIDENTITYDB
+scripts/dump-legacy-databases.sh -o ~/velotimer-v1-archive velotimer identity
+```
+
+`--dry-run` parses the connection strings and prints the targets without passwords. Like Npgsql,
+`SSL Mode=VerifyFull`/`VerifyCA` without a `Root Certificate` verifies against the system trust store
+(`sslrootcert=system`, libpq 16 or newer). Azure's built-in PgBouncer port 6432 is swapped for the
+direct port 5432, because `pg_dump` needs a session; `--pg-port` overrides it. Without a local
+`pg_dump` (or with one older than the server) or `sqlpackage`, the script runs them in `postgres:18`
+and `mcr.microsoft.com/dotnet/sdk:10.0` containers, streaming through stdout so the devcontainer's
+host Docker socket works. Files get mode 600 in a mode 700 directory outside the repository, with a
+`SHA256SUMS`. The dumps hold personal data and password hashes: store them encrypted.
+Restore with `pg_restore --no-owner -d <db> velotimer-*.dump` and
+`sqlpackage /Action:Import /SourceFile:identity-*.bacpac /TargetConnectionString:...`.
+`tests/legacy_dump_test.py` checks the connection string parsing.
+
+#### PostgreSQL connection pools (PgBouncer)
+
+`terraform/database` creates two transaction-mode PgBouncer pools on the managed PostgreSQL service:
+`velotimedb-pool` (size `database_velotime_pool_size`) and `keycloak-pool` (size `database_keycloak_pool_size`,
+default 5). Pool sizes are server connections, and all pools together must fit within the plan's
+`max_connections` minus 3 (UpCloud: 25 at 2 GB, 100 at 4 GB, 200 at 8 GB), or the API refuses them with 409. Size for the CPU, not the
+limit: production runs 100 for velotimedb and 10 for Keycloak.
+Their port and name go to the vault as `velotime-database-pool-port`/`-pool-name` and
+`keycloak-database-pool-port`/`-pool-name`.
+
+The VeloTime services' `ConnectionStrings__velotimedb` points at the pool (pool name as the database,
+`No Reset On Close=true`, at most 50 client connections per pod: PgBouncer queues them onto the pool's server
+connections), and Keycloak uses `keycloak-pool` with `prepareThreshold=0`, since named server-side
+prepared statements don't survive transaction pooling. Direct connections stay for the schema migration hooks
+(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs, bootstrap
+and users-migration. Code on the pool must keep session state inside a transaction: only
+`pg_advisory_xact_lock`, no session advisory locks, `LISTEN`, temp tables or session `SET`.
+
+Deployments read their Secrets at start, so a changed Secret only takes effect after a restart. That restart is
+automatic: [Reloader](#secret-and-configmap-reloads) rolls the VeloTime Deployments once their ExternalSecrets
+refresh (hourly, or at once with `kubectl annotate externalsecret <name> force-sync=$(date +%s) --overwrite`), and the
+Keycloak operator rolls Keycloak within about a minute of a change to a Secret the `Keycloak` resource references.
+
+#### Secret and ConfigMap reloads
+
+[Stakater Reloader](infrastructure/reloader/) runs in the `reloader` namespace of both clusters and watches every
+namespace. It restarts a Deployment or StatefulSet whose Secrets or ConfigMaps change, but only one annotated
+`reloader.stakater.com/auto: "true"`; the VeloTimer chart sets that on all its Deployments. It restarts with the
+`annotations` strategy (a pod template annotation, rolling like `kubectl rollout restart`). Keycloak is not
+annotated: the Keycloak operator already polls the Secrets its `Keycloak` resource references and rolls the pods
+itself. Other workloads (operators, collectors) are not annotated and still need a manual restart.
 
 The `module-profiles-api` deployment in the VeloTimer `v2` chart uses the existing
 `velotimedb` database for its Profiles schema. Its ExternalSecret reads
@@ -296,13 +451,55 @@ those four realm roles by hand in the Keycloak admin console (this also removes 
 from the `velotime-users-migration` composite and from any user), then re-grant the
 affected administrators on the Access page.
 
-The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (subject `repo:<org>/<repo>:environment:development`/`:environment:production`). The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
+The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`). GitHub sends subjects that include the owner and repository IDs, for example `repo:asbjorjo@514378/velotime-infra@1368685034:environment:production`; copy the exact subject from a failed run's `AADSTS700213` error if in doubt, since the older `repo:<owner>/<repo>:environment:<name>` form does not match. The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
 
 The derived Object Storage buckets must exist before their workflows run. Object Storage credentials should have read and write access to the respective state bucket and the `velotime-infra/terraform.tfstate` state key. Migrate existing state, including state in legacy buckets such as `velotime-tfstate-dev`, to the derived bucket before the apply workflow runs.
 
 Pull requests from forks run the same format check as other pull requests and do not receive state-backed plans.
 
-Configure the `production-approval` GitHub Environment with required reviewers only. It does not need Terraform variables or secrets.
+Configure required reviewers on the `production` GitHub Environment; it is the only production gate.
+
+### Keycloak-brokered Azure identities (`terraform/identity`)
+
+Pods reach Azure without stored secrets through Keycloak (VeloTimer `docs/azure-workload-identity-plan.md`). UKS issues
+service account tokens as `https://kubernetes.default.svc.cluster.local`, which Entra ID cannot read, so native Azure
+Workload Identity does not work. Instead:
+
+1. A pod's projected service account token (audience: the Keycloak realm issuer) authenticates its own Keycloak client
+   (`federated-jwt`, Kubernetes identity provider). `keycloak-admin-bootstrap`'s `keycloak-azure-federation` CronJob
+   keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; development's
+   overlay lists every Service Bus host: Statistics and Timing processors, Timing and Facilities APIs, and the
+   topology hook job's `velotime-messagebus-topology` ServiceAccount).
+2. Keycloak answers with a token whose `aud` is `api://AzureADTokenExchange` and whose `sub` is the client ID.
+3. `terraform/identity` creates one user-assigned managed identity per `azure_federated_identities` entry, a federated
+   credential trusting `azure_federation_issuer` with that subject, and its Service Bus data roles on the namespace. It
+   writes `velotime-azure-<key>-client-id` and `velotime-azure-tenant-id` to the vault, which the service's
+   ExternalSecret adds as `AzureIdentity__ClientId` / `AzureIdentity__TenantId`.
+
+Roles follow what each host does: processors that only consume and publish get Data Receiver/Sender, APIs Data
+Sender, and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
+also stands in for its `MessageBusManagement` connection. The Timing API keeps the `agent-token-*` SAS rules it signs
+agent tokens with. Development's Secrets no longer carry `ConnectionStrings__MessageBus` or
+`ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`);
+production still uses them.
+
+The same Keycloak mechanism replaces client secrets for calls to our own APIs: a service client's
+`KeycloakOIDCClient` sets `auth.method: federated-jwt`, the `keycloak-app-clients` CronJob binds it to the pod's
+ServiceAccount (`VELOTIME_SERVICE_CLIENT_ACCOUNTS`), and the VeloTime chart's `keycloakIdentity.enabled` makes the app
+send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the deprecated "Full scope allowed" with explicit
+realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`); development runs both.
+
+Keycloak finds a `federated-jwt` client by the token's issuer and subject, so a ServiceAccount can belong to one client
+only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLIENTS` (azure-federation CronJob) makes
+an optional client scope named like the old Azure client with the Azure audience and subject, leaves `service_account`
+as the client's only default scope, adds `velotime` and the Azure scope as optional ones, and deletes the old Azure
+client. The chart's `keycloakIdentity.scope: velotime` and `azureIdentity.keycloakScope` pick the token per call;
+the managed identity's federated credential is unchanged. Development does this for the Statistics processor.
+
+Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
+apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
+Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:
+`tofu -chdir=terraform/identity init -backend=false && tofu -chdir=terraform/identity test`.
 
 ## Flux CD Bootstrap
 
@@ -333,7 +530,7 @@ Reusable Flux definitions and resource bases are separated from cluster configur
 
 | Layer | Shared configuration | Responsibility |
 | --- | --- | --- |
-| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator |
+| Infrastructure | [`infrastructure/`](infrastructure/) | Gateway API, Cilium, cert-manager/issuer, gateway, External Secrets/store, external-dns, OpenTelemetry operator, Keycloak namespace/operator, KEDA, metrics-server, Reloader |
 | Services | [`services/`](services/) | Telemetry collector, Keycloak database grants/bootstrap credential, Keycloak instance/route |
 | Applications | [`applications/`](applications/) | Velotime realm/client credentials, admin/social-login bootstrap and clients, all Velotime workloads |
 
@@ -343,7 +540,8 @@ Local components have their own `kustomization.yaml`, manifests, and reusable
 patches. Upstream components retain their upstream GitRepository paths.
 
 The [development root](clusters/development/kustomization.yaml) includes its
-FluxInstance, three layer Flux Kustomizations, and standalone database,
+FluxInstance and three layer Flux Kustomizations. The
+[production root](clusters/production/kustomization.yaml) adds standalone database,
 node-telemetry, and cluster-telemetry Kustomizations:
 
 ```text
@@ -400,7 +598,8 @@ root, then provide its component overlays and patch the corresponding Flux paths
 Do not copy development domains, vault/DNS settings, source revision, replica
 settings, or captured Cilium values into that cluster. Several shared bases
 deliberately omit required environment fields and are not directly deployable
-until configured by an overlay. Production remains unchanged and is not opted in.
+until configured by an overlay. Production is opted in through `clusters/production`
+(see [Production overlay](#production-overlay)).
 Keep bootstrap manifests at `clusters/<environment>/flux-system/flux-instance.yaml`.
 
 Validate the root, each layer, and every effective local component path:
@@ -427,6 +626,68 @@ The tests build all local bases/effective components, reject duplicate ownership
 and cross-layer component dependencies, and evaluate gate CEL expressions against
 missing, stale, progressing, failed, and Ready child statuses. They do not prove
 live controller readiness, external connectivity, or a safe inventory handoff.
+
+#### Production overlay
+
+`clusters/production` mirrors `clusters/development` file by file (VeloTimer
+`docs/production-cluster-plan.md`, Production overlay). The layout tests run every shared check against both
+clusters, plus production-only checks. The differences:
+
+- **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me`, and the
+  Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
+  audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
+  `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
+- **`veloti.me` apex.** A zone apex cannot be a CNAME, so Terraform owns the `veloti.me` A record
+  (`velotime_apex_ipv4`, the gateway load balancer's IP) and production external-dns skips the bare name with
+  `regex-domain-filter`/`regex-domain-exclusion`, while it keeps publishing the other `veloti.me` hosts. The
+  certificate lists `veloti.me` and validates it over DNS-01 (it was covered before the cut-over, while the record
+  still pointed at v1): HTTP-01
+  cannot validate a name that points elsewhere, so the production `letsencrypt-prod` issuer adds a DNS-01 Azure DNS
+  solver selected for `veloti.me` only; every other name keeps HTTP-01. The solver reuses the external-dns service
+  principal (DNS Zone Contributor on the zone): `cert-manager-dns01-secrets` renders `external-dns-azure-client-secret`
+  into `cert-manager/cert-manager-azure-dns`, and the tenant, subscription, resource group and client ID into
+  `flux-system/cert-manager-azure-dns-vars`, which the `cert-manager-issuer` Kustomization substitutes into the issuer
+  (`postBuild.substituteFrom`; cert-manager takes those as plain fields). cert-manager only writes
+  `_acme-challenge.veloti.me` TXT records.
+- **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
+  creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
+  Terraform does not write, such as the Service Bus connection strings.
+- **Release.** The shared `applications/velotime` and `applications/velotime-migration` bases install the published
+  VeloTime charts from GHCR: `OCIRepository` sources `velotime-chart` and `velotime-migration-chart` (each base's
+  `ocirepository.yaml`) pinned to a stable release tag, and the HelmReleases use `chartRef`. Production takes them as
+  they are. The chart version is the release version and the chart names that release's images, so there is no
+  `global.image.tag` override. Promote a release with a PR that moves both tags together. List the migrations and
+  topology changes between the two releases in the PR and say whether it is a maintenance release. The chart
+  packages must be public in GHCR (like the images), or the sources need a pull secret. Development overrides this
+  in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmReleases patched back to
+  `./charts/velotime*` from it, and the OCIRepositories deleted.
+- **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
+  run 1, and the replay lanes scale from 0 with KEDA (Timing up to 3, Statistics up to 2). (Development runs no replay lane: its topology override
+  sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
+  `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
+  pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
+  migration hooks.
+- **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
+  to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/d/rekorder/b`, and
+  `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` (also with track id `1` in place of `sola-arena`) to `/d/200/b` and `/d/runde/b`. Gateway
+  API path matches are case-sensitive, so each rule lists the spellings in use. The displays with those slugs must
+  exist. The route names `veloti.me`, where v1 screens point, and `production.veloti.me`.
+- **`www.veloti.me`.** `applications/velotime/www-redirect.yaml` sends every `www.veloti.me` request to
+  `https://veloti.me` with a 301, keeping the path and query. external-dns publishes the `www` record from that route
+  (it only skips the bare `veloti.me`), and the certificate validates `www.veloti.me` over DNS-01 with the apex.
+- **Keycloak.** Two instances, tracing sampled at 10%.
+- **Telemetry.** Same destination as development; the gateway collector upserts
+  `deployment.environment.name=production` on every signal (development upserts `development`), and the node, cluster and database collectors export
+  through it.
+- **Metrics API.** The shared infrastructure layer installs
+  [metrics-server](infrastructure/metrics-server/) in `kube-system`, which serves `metrics.k8s.io` for
+  `kubectl top` and CPU/memory autoscaling. UpCloud Managed Kubernetes does not ship one, and its kubelet serving
+  certificates have no IP SANs, so it runs with `--kubelet-insecure-tls`. It runs two replicas on different
+  nodes with a disruption budget of one available, so `kubectl top` and autoscaling survive a node drain. Development
+  deletes it in its infrastructure overlay.
+- **Platform.** No CPU trims for KEDA, Keycloak operator or OpenTelemetry operator. The Cilium values are copied
+  from development: compare them with the production cluster's preinstalled release
+  (`helm -n kube-system get values cilium`) before the first reconcile.
 
 #### Existing development cluster: staged ownership handoff
 
@@ -506,22 +767,6 @@ Fresh installations can use the final layout directly. Offline layout tests
 verify ownership and dependencies, not safe live inventory transfer or database
 connectivity.
 
-### Development WebUI Autoscaling
-
-The [development Velotime overlay](clusters/development/applications/velotime/)
-scales the WebUI between two and four replicas at 90% of its container memory
-request (currently 256 MiB). The cluster must provide the Kubernetes resource
-metrics API, such as through metrics-server. The HelmRelease post-renderer
-removes the chart's fixed WebUI replica count so that the HPA can manage it;
-other workloads retain their chart-defined replica counts. When changing the
-chart, verify that the WebUI Deployment and container names and memory request
-still match the autoscaler and that the post-render patch still applies.
-
-Removing the existing Helm-managed replica field may temporarily reset the
-Deployment to one replica during the first upgrade, before the HPA reconciles.
-Check the HPA's metrics and conditions and the Deployment's replica count after
-deployment; offline rendering does not verify the metrics API or live scaling.
-
 ### Development Keycloak Realm And Clients
 
 The development realm is initialized by
@@ -560,7 +805,7 @@ the role itself to the Timing and Statistics permissions the import needs. These
 The `velotime.webui.directory` account receives the `velotime-user-directory` composite realm role
 (`realm-management` `view-users`/`query-users`); the WebUI reads it as `USER_DIRECTORY_CLIENT_SECRET` to show owner
 names and grant access by email, after checking VeloTimer's own access policies.
-Google and Facebook identity providers are reconciled separately as described
+Google, Facebook and Strava identity providers are reconciled separately as described
 below. SMTP is not provisioned here.
 
 The WebUI client is initialized by the realm import, not continuously reconciled
@@ -571,36 +816,66 @@ to an existing environment, arrange an explicit ownership handoff for the existi
 behavior before allowing Flux to prune the old CR. Do not delete the realm to
 re-run the import.
 
-#### Google And Facebook Login
+#### VeloTime Sign-in Theme
+
+The sign-in, registration and password pages use the `velotime` login theme from VeloTimer
+(`src/Keycloak.Theme`). It ships in the `ghcr.io/asbjorjo/velotime-keycloak:<version>` image, which every VeloTimer
+release publishes: the Keycloak base image of the same version as the operator, plus the theme. A cluster opts in by
+setting `spec.image` to that image and `spec.startOptimized: false` (the image is not pre-built with `kc.sh build`) in
+its Keycloak patch; the development cluster follows develop's alpha images, production takes a stable release's image.
+Keep the image's Keycloak version on the operator's version when either moves.
+
+The `keycloak-realm-settings` CronJob (in `keycloak-admin-bootstrap`) sets the realm's display name to VeloTime,
+selects the `velotime` login theme and enables English and Norwegian bokmål (`en`, `nb`) every 15 minutes, on new
+and existing realms. While Keycloak runs an image without the theme, it leaves the realm unchanged.
+
+#### Google, Facebook And Strava Login
 
 The `keycloak-admin-bootstrap` component includes a `keycloak-social-logins`
-CronJob that reconciles the `google` and `facebook` aliases every five minutes.
+CronJob that reconciles the `google`, `facebook` and `strava` aliases every five minutes.
 It works for both new and existing `velotime` realms without deleting or
-reimporting the realm. Both providers appear on the login screen, request email
-access, use the built-in `first broker login` flow, and do not automatically
+reimporting the realm. All three providers appear on the login screen, use the
+built-in `first broker login` flow and do not automatically
 trust provider email addresses or store provider tokens. Existing-account linking
 retains Keycloak's default verification requirements.
 
-Before deploying, create real OAuth applications in Google Cloud and Meta's
-developer console and populate these four secrets in the development Azure Key
+Google and Facebook request email access. Strava has no OpenID Connect support,
+so `strava` is a generic **OAuth v2** provider (`providerId` `oauth2`) with
+Strava's authorize, token and athlete (`/api/v3/athlete`) endpoints, scope
+`read`, and the athlete `id` as the user ID (`username`, `firstname`, `lastname`
+map to the profile). Strava never returns an email address, so first broker
+login asks the user for one. The Strava login does not store tokens; Strava
+uploads use a separate export consent through the same Strava app, not this
+provider.
+
+Before deploying, create real OAuth applications in Google Cloud, Meta's
+developer console and Strava (<https://www.strava.com/settings/api>) and populate these six secrets in the development Azure Key
 Vault (these are externally issued credentials, not Terraform-generated values):
 
 | Provider | Client ID / app ID vault secret | Client / app secret vault secret | Authorized redirect URI |
 | --- | --- | --- | --- |
 | Google | `keycloak-google-client-id` | `keycloak-google-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/google/endpoint` |
 | Facebook | `keycloak-facebook-client-id` | `keycloak-facebook-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/facebook/endpoint` |
+| Strava | `keycloak-strava-client-id` | `keycloak-strava-client-secret` | `https://auth.development.veloti.me/realms/velotime/broker/strava/endpoint` |
 
 Configure the Google consent screen/audience and Meta app domains, Facebook Login
-and app mode/review requirements for the users who should sign in. Development
-or testing apps may restrict login to explicitly listed testers.
+and app mode/review requirements for the users who should sign in. Strava does not
+hold redirects to the app's **Authorization Callback Domain** (the field is
+informational), so one Strava app serves sign-in and session export in every
+environment, and both share its athlete limit. Development or testing apps may
+restrict login to explicitly listed testers.
 
 External Secrets copies these values into `keycloak-social-logins` in the
 `keycloak` namespace. Missing vault values prevent that ExternalSecret from
 becoming Ready and block the bootstrap Kustomization and its dependents; provision
 them before rollout. Rotation is picked up on the next scheduled run after the
 one-hour ExternalSecret refresh. Each run writes the vault secret even when
-Keycloak masks the stored value. Only these two aliases are managed; other
-providers and additional provider configuration are preserved. Removing the
+Keycloak masks the stored value. Only these three aliases are managed; other
+providers and additional provider configuration are preserved. An existing,
+hand-configured `strava` provider is adopted when it is an OAuth v2 provider
+(existing user links keep working because the user ID is the athlete `id`); if it
+was created as another provider type the run fails without touching it, so
+recreate it as OAuth v2 first (deleting a provider removes its user links). Removing the
 CronJob does not delete the providers. Do not edit managed fields in the Admin UI;
 the next run restores them.
 
@@ -625,18 +900,21 @@ unit tests.
 #### Strava Session Export
 
 VeloTimer's Export service (`module-export-api`) sends riders' sessions to Strava with a consent of its own,
-separate from Strava sign-in. Its `module-export-api` ExternalSecret reads the database credentials and:
+separate from Strava sign-in but through the same Strava app. Its `module-export-api` ExternalSecret reads the
+database credentials (through the PgBouncer pool; its migration uses `velotime-migration-database`) and:
 
 | Vault secret | Source |
 | --- | --- |
-| `velotime-strava-client-id` | The Strava app's Client ID (set by hand) |
-| `velotime-strava-client-secret` | The Strava app's Client Secret (set by hand) |
+| `keycloak-strava-client-id` | The Strava app's Client ID (set by hand, shared with sign-in) |
+| `keycloak-strava-client-secret` | The Strava app's Client Secret (set by hand, shared with sign-in) |
 | `velotime-strava-webhook-verify-token` | Generated by `terraform/keyvault` |
 
-Set the Strava app's **Authorization Callback Domain** to `development.veloti.me`; the redirect URI is
-`https://development.veloti.me/export/strava/callback` (development HelmRelease patch). Missing vault values keep
-the ExternalSecret from becoming Ready and block the `velotime-secrets` Kustomization and the release, so create
-them (and apply `terraform/keyvault`) before rollout.
+The redirect URI is `https://development.veloti.me/export/strava/callback` in development and
+`https://production.veloti.me/export/strava/callback` in production (HelmRelease patches; move it to `veloti.me`
+at the v1 cut-over). Production runs two replicas: the upload queue and Strava's rate-limit pause live in the
+`export` schema. Production has no Strava sign-in yet, so its vault needs the two `keycloak-strava-*` secrets by
+hand. Missing vault values keep the ExternalSecret from becoming Ready and block the `velotime-secrets`
+Kustomization and the release, so create them (and apply `terraform/keyvault`) before rollout.
 
 After the first rollout, create Strava's push subscription once, so deauthorizations and deleted activities reach
 VeloTime (the WebUI forwards `/webhooks/strava` to the Export API):
@@ -644,12 +922,16 @@ VeloTime (the WebUI forwards `/webhooks/strava` to the Export API):
 ```bash
 curl -X POST https://www.strava.com/api/v3/push_subscriptions \
   -F client_id=<client id> -F client_secret=<client secret> \
-  -F callback_url=https://development.veloti.me/webhooks/strava \
+  -F callback_url=https://<WebUI host>/webhooks/strava \
   -F verify_token=<velotime-strava-webhook-verify-token>
 ```
 
 Optionally set the returned `id` as `module-export-api.strava.webhookSubscriptionId` so events for any other
 subscription are ignored.
+
+Strava allows one push subscription per app, so with one app only one environment gets these events: point it at
+production. Development then learns of a deauthorization when its next token refresh fails and shows the rider
+"reconnect needed"; an activity deleted on Strava stays marked as sent there.
 
 #### First Deployment Prerequisites
 

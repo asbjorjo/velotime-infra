@@ -26,16 +26,27 @@ variable "cluster_plan" {
   type        = string
 }
 
-variable "cluster_node_plan" {
-  default     = "CLOUDNATIVE-1xCPU-4GB"
-  description = "UpCloud plan for the Kubernetes worker nodes."
+variable "cluster_node_groups" {
+  default = {
+    default = { plan = "CLOUDNATIVE-1xCPU-4GB", count = 3 }
+  }
+  description = "Fixed-size Kubernetes worker node groups, keyed by group name: UpCloud plan and node count for each."
+  type = map(object({
+    plan  = string
+    count = number
+  }))
+}
+
+variable "cluster_replay_node_plan" {
+  default     = "CLOUDNATIVE-2xCPU-4GB"
+  description = "UpCloud plan for the replay worker nodes."
   type        = string
 }
 
-variable "cluster_node_count" {
-  default     = 3
-  description = "Number of Kubernetes worker nodes."
-  type        = number
+variable "cluster_replay_node_group" {
+  default     = false
+  description = "Create the tainted replay node group, sized by the replay node sizer (production only)."
+  type        = bool
 }
 
 variable "cache_plan" {
@@ -66,6 +77,17 @@ variable "database_plan_backups" {
   default     = "mini"
   description = "Backup tier for the database plan."
   type        = string
+}
+
+variable "database_velotime_pool_size" {
+  description = "Server connections in the velotimedb PgBouncer pool. All pools together must fit within the plan's max_connections minus 3."
+  type        = number
+}
+
+variable "database_keycloak_pool_size" {
+  default     = 5
+  description = "Server connections in the keycloak PgBouncer pool."
+  type        = number
 }
 
 variable "ssh_keys" {
@@ -101,6 +123,18 @@ variable "keycloak_database_username" {
   sensitive   = true
 }
 
+variable "database_maintenance_window_dow" {
+  default     = null
+  description = "Database maintenance window day of week (lower case weekday name). Null keeps UpCloud's default."
+  type        = string
+}
+
+variable "database_maintenance_window_time" {
+  default     = null
+  description = "Database maintenance window start in UTC (hh:mm:ss). Null keeps UpCloud's default."
+  type        = string
+}
+
 variable "termination_protection" {
   description = "Protect resources from deletion and shutdown"
   type        = bool
@@ -115,4 +149,71 @@ variable "azure_location" {
 variable "azure_eso_object_id" {
   description = "Azure AD object id of the External Secrets service principal, granted read-only access to the Key Vault."
   type        = string
+}
+variable "servicebus_location" {
+  description = "Azure region for the Service Bus namespace."
+  type        = string
+}
+
+variable "servicebus_sku" {
+  default     = "Standard"
+  description = "Service Bus tier (topics need Standard or Premium)."
+  type        = string
+}
+
+variable "servicebus_import_existing" {
+  default     = false
+  description = "Import an existing velotime-<basename> namespace in velotime-infra-<basename> instead of creating it."
+  type        = bool
+}
+
+variable "servicebus_manage_secrets" {
+  default     = true
+  description = "Create the namespace access rules and write velotime-messagebus and velotime-messagebus-management to the vault. False keeps hand-set credentials (development)."
+  type        = bool
+}
+
+variable "dns_resource_group_name" {
+  default     = "velotime-rg-noe"
+  description = "Azure resource group of the public DNS zones (veloti.me, skati.me), created by hand."
+  type        = string
+}
+
+variable "skating_dns_zone" {
+  default     = "skati.me"
+  description = "Azure DNS zone of the skating host."
+  type        = string
+}
+
+variable "skating_apex_ipv4" {
+  default     = []
+  description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. Update when UpCloud changes the load balancer's IP."
+  type        = list(string)
+}
+
+variable "velotime_dns_zone" {
+  default     = "veloti.me"
+  description = "Azure DNS zone of the main VeloTime host (VeloTimer v1's domain until the cut-over)."
+  type        = string
+}
+
+variable "velotime_apex_ipv4" {
+  default     = []
+  description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. Update when UpCloud changes the gateway load balancer's IP."
+  type        = list(string)
+}
+
+variable "azure_federation_issuer" {
+  default     = "https://auth.invalid/realms/velotime"
+  description = "Keycloak realm issuer that azure_federated_identities trust (exactly the tokens' iss, no trailing slash)."
+  type        = string
+}
+
+variable "azure_federated_identities" {
+  default     = {}
+  description = "Keycloak-brokered managed identities by key (VeloTimer docs/azure-workload-identity-plan.md): subject is the Keycloak client ID, servicebus_roles the data roles on the namespace."
+  type = map(object({
+    subject          = string
+    servicebus_roles = list(string)
+  }))
 }

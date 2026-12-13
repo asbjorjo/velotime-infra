@@ -12,8 +12,9 @@ resource "upcloud_managed_database_valkey" "instance" {
   }
 
   properties {
-    public_access = false
-    ip_filter     = var.admin_ip_filter
+    public_access            = false
+    public_access_prometheus = false
+    ip_filter                = var.admin_ip_filter
   }
 
   network {

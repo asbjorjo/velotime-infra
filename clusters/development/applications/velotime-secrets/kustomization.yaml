@@ -4,3 +4,55 @@ resources:
   - ../../../../applications/velotime-secrets
 patches:
   - path: externalsecret-patch.yaml
+  - path: statistics-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
+  - path: timing-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-processor
+  - path: timing-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-api
+  - path: facilities-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-facilities-api
+  - path: messagebus-topology-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: velotime-messagebus-management
+  - path: messagebus-sas/module-facilities-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-facilities-api
+  - path: messagebus-sas/module-statistics-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-api
+  - path: messagebus-sas/module-statistics-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
+  - path: messagebus-sas/module-timing-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-api
+  - path: messagebus-sas/module-timing-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-processor
+  - path: messagebus-sas/velotime-messagebus-management.yaml
+    target:
+      kind: ExternalSecret
+      name: velotime-messagebus-management
+  - path: keycloak-identity/module-statistics-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
+  - path: keycloak-identity/webui.yaml
+    target:
+      kind: ExternalSecret
+      name: webui

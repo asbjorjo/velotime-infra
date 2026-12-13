@@ -108,6 +108,34 @@ resource "azurerm_key_vault_secret" "database_port" {
   depends_on   = [time_sleep.rbac_propagation]
 }
 
+resource "azurerm_key_vault_secret" "database_pool_port" {
+  name         = "velotime-database-pool-port"
+  value        = var.database_pool_port
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "database_pool_name" {
+  name         = "velotime-database-pool-name"
+  value        = var.database_pool_name
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "keycloak_database_pool_port" {
+  name         = "keycloak-database-pool-port"
+  value        = var.keycloak_database_pool_port
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "keycloak_database_pool_name" {
+  name         = "keycloak-database-pool-name"
+  value        = var.keycloak_database_pool_name
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
 resource "azurerm_key_vault_secret" "database_admin_port" {
   name         = "velotime-database-admin-port"
   value        = var.database_port
@@ -206,8 +234,65 @@ resource "azurerm_key_vault_secret" "keycloak_database_admin_password" {
   depends_on   = [time_sleep.rbac_propagation]
 }
 
+resource "azurerm_key_vault_secret" "messagebus" {
+  count = var.write_messagebus_secrets ? 1 : 0
+
+  name         = "velotime-messagebus"
+  value        = var.messagebus_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "messagebus_management" {
+  count = var.write_messagebus_secrets ? 1 : 0
+
+  name         = "velotime-messagebus-management"
+  value        = var.messagebus_management_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+# The replay node sizer (clusters/production/replay-nodes) reads the cluster UUID from here. Its UpCloud API token,
+# upcloud-autoscaler-token (named for the cluster autoscaler it replaced), is set by hand: the provider cannot
+# create API tokens.
+resource "azurerm_key_vault_secret" "kubernetes_cluster_id" {
+  name         = "upcloud-cluster-id"
+  value        = var.kubernetes_cluster_id
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+# Agent token signing rules for the Timing API (VeloTimer docs/agent-onboarding-plan.md).
+resource "azurerm_key_vault_secret" "agent_token_send" {
+  name         = "velotime-agent-token-send"
+  value        = var.agent_token_send_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "agent_token_listen" {
+  name         = "velotime-agent-token-listen"
+  value        = var.agent_token_listen_connection_string
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+# Encrypts secret agent settings at rest in the Timing database (VeloTimer docs/agent-remote-configuration-plan.md):
+# 32 random bytes in base64, read by the Timing API as Agents__ConfigurationKey. Generated once and never replaced by
+# Terraform; to rotate, move the old value to Agents__PreviousConfigurationKeys__0 first, then set a new one by hand.
+resource "random_bytes" "agent_configuration_key" {
+  length = 32
+}
+
+resource "azurerm_key_vault_secret" "agent_configuration_key" {
+  name         = "velotime-agent-configuration-key"
+  value        = random_bytes.agent_configuration_key.base64
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
 # Strava echoes this token when the export push subscription is created (VeloTimer README "Session export").
-# The Strava client ID and secret are issued by Strava and set by hand.
+# The Strava client ID and secret are the sign-in app's keycloak-strava-* secrets, set by hand.
 resource "random_password" "strava_webhook_verify_token" {
   length  = 32
   special = false

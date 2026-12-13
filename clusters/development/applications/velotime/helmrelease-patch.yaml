@@ -4,39 +4,180 @@ metadata:
   name: velotime
   namespace: flux-system
 spec:
-  postRenderers:
-    - kustomize:
-        patches:
-          - target:
-              group: apps
-              version: v1
-              kind: Deployment
-              name: velotime-webui
-            patch: |-
-              - op: replace
-                path: /spec/replicas
-                value: 2
   values:
     global:
       oidcAudience: https://development.veloti.me
       oidcAuthority: https://auth.development.veloti.me/
-    webui:
+    # Two replicas of the services that pages, info screens and apps call most, so rollouts and node drains always
+    # leave one ready (docs/production-cluster-plan.md Part 2; the chart adds a PodDisruptionBudget above 1 replica).
+    # The other APIs stay at 1 to fit the two 1 vCPU / 4 GB development nodes.
+    module-timing-api:
       resources:
         requests:
+          cpu: 5m
+      replicaCount: 1
+      # Enrollment codes carry this address, so agents need only their ID and the code (VeloTime
+      # docs/agent-remote-configuration-plan.md, section 1). In-cluster codes use the chart's http://module-timing-api/.
+      agents:
+        enrollmentApiUrl: https://api.development.veloti.me/
+      # Ownership events through the Keycloak-brokered managed identity (VeloTimer docs/azure-workload-identity-plan.md).
+      # The agent-token-* SAS rules stay: the API signs agents' tokens with them.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
+      # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
+      # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
+      # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
+        rules:
+          - matches:
+              - path:
+                  type: PathPrefix
+                  value: /api/timing/agents
+    # Apps read the track list, layouts and course points on the API host (VeloTimer docs/app-developer-guide.md).
+    # The chart routes only those GET reads and the API docs, and keeps the route off unless enabled here. Not the
+    # WebUI host: the BFF serves its own /api/facilities there. Needs a VeloTime chart with openApi on Facilities.
+    module-facilities-api:
+      resources:
+        requests:
+          cpu: 5m
+      replicaCount: 1
+      # Course configuration events through the Keycloak-brokered managed identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.facilities-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
+      openApi:
+        enabled: true
+      httpRoute:
+        enabled: true
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
+    # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
+    # host: the BFF serves /api/statistics there.
+    module-statistics-api:
+      resources:
+        requests:
+          cpu: 5m
+      replicaCount: 1
+      # API reference for app developers: /api/statistics/swagger/ and /api/statistics/openapi/v1.json on the API
+      # host (needs a VeloTime image with OpenApi:Enabled support). Development only.
+      openApi:
+        enabled: true
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - api.development.veloti.me
+    # Fewer Service Bus session slots than the app default (32) for the smaller dev cluster.
+    # Needs a VeloTime chart with messaging.consumer.maxConcurrentSessions on the processors.
+    module-timing-processor:
+      resources:
+        requests:
+          cpu: 5m
+      messaging:
+        consumer:
+          maxConcurrentSessions: 16
+      # Service Bus, including the agent subscription reconciler (Data Owner), through the managed identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-processor
+        serviceBusNamespace: velotime-development.servicebus.windows.net
+      # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
+      replay:
+        enabled: false
+    module-statistics-processor:
+      resources:
+        requests:
+          cpu: 5m
+      messaging:
+        consumer:
+          maxConcurrentSessions: 16
+      # Service Bus through the Keycloak-brokered managed identity instead of the SAS connection string (VeloTimer
+      # docs/azure-workload-identity-plan.md). Client and tenant IDs come from the Secret (velotime-secrets patch).
+      # Needs a VeloTime chart with azureIdentity; older charts ignore it.
+      # One Keycloak client for both identities (a ServiceAccount binds to one client): API calls ask for the velotime
+      # scope, the Azure exchange for velotime.azure.statistics-processor (same subject as the old Azure client).
+      # Needs a VeloTime chart with keycloakIdentity.scope and azureIdentity.keycloakScope.
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.statistics.processor
+        keycloakScope: velotime.azure.statistics-processor
+        serviceBusNamespace: velotime-development.servicebus.windows.net
+      # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
+      replay:
+        enabled: false
+    # The chart requests 50m CPU per pod. The two 1 vCPU development nodes cannot hold that for every pod plus a
+    # surge pod during rollouts, so development requests 5m everywhere (measured use is 5-80m at rest).
+    module-profiles-api:
+      resources:
+        requests:
+          cpu: 5m
+    module-notifications-api:
+      resources:
+        requests:
+          cpu: 5m
+    module-displays-api:
+      resources:
+        requests:
+          cpu: 5m
+    module-access-api:
+      resources:
+        requests:
+          cpu: 5m
+    webui:
+      # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
+      # Needs a VeloTime chart with keycloakIdentity; older charts ignore it.
+      keycloakIdentity:
+        enabled: true
+      # Development keeps the ASP.NET Core Development environment (access token debug page, developer exception
+      # page). The chart defaults to Production from VeloTimer 2.5.0; older charts hardcode Development.
+      environment: Development
+      replicaCount: 1
+      resources:
+        requests:
+          cpu: 5m
           memory: 256Mi
       httpRoute:
         hostnames:
           - development.veloti.me
+      # Opens on long track skating: its own HTTPRoute sets X-VeloTime-Sport (multi-sport plan).
+      sportHosts:
+        - sport: LongTrackSkating
+          hostnames:
+            - development.skati.me
     valkey:
       replicaCount: 0
-    # The Strava app's Authorization Callback Domain is development.veloti.me.
+    # Strava sends riders back here after they connect (the app's callback domain field is informational).
     module-export-api:
       strava:
         redirectUri: https://development.veloti.me/export/strava/callback
     messageBusTopology:
+      # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
+      # velotime-messagebus-management Secret. Needs a VeloTime chart with messageBusTopology.azureIdentity: older
+      # charts' schema rejects the key.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.messagebus-topology
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       topics:
         - name: velotime-agent
           subscriptions:
+            # Live and replayed passings: development runs no replay lane (production keeps the chart's
+            # timing-replay subscription and IS NULL filter).
             - name: timing
               requiresSession: true
               rules:
@@ -53,32 +194,10 @@ spec:
                   sqlFilter: MessageName = 'AgentCapabilitiesV1'
                 - name: PassingReplayStatusV1
                   sqlFilter: MessageName = 'PassingReplayStatusV1'
-        # Commands to agents. Each agent provisions its own subscription at runtime, named
-        # after its agent ID with a correlation filter on AgentId, so none is declared here.
+        # Commands to agents. The Timing processor owns each agent's subscription (named after its agent ID, with an
+        # AgentId correlation filter), so none is declared here.
         - name: velotime-agent-control
-          subscriptions:
-            - name: x2-sola-dev
-              requiresSession: false
-              rules:
-                - name: PauseAgentCommand
-                  sqlFilter: MessageName = 'PauseAgentCommand'
-                - name: ResumeAgentCommand
-                  sqlFilter: MessageName = 'ResumeAgentCommand'
-                - name: ReportCapabilitiesCommandV1
-                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1'
-                - name: ReplayPassingsCommandV1
-                  sqlFilter: MessageName = 'ReplayPassingsCommandV1'
-            - name: velotimer-v1
-              requiresSession: false
-              rules:
-                - name: PauseAgentCommand
-                  sqlFilter: MessageName = 'PauseAgentCommand' AND AgentId = 'velotimer-v1'
-                - name: ResumeAgentCommand
-                  sqlFilter: MessageName = 'ResumeAgentCommand' AND AgentId = 'velotimer-v1'
-                - name: ReportCapabilitiesCommandV1
-                  sqlFilter: MessageName = 'ReportCapabilitiesCommandV1' AND AgentId = 'velotimer-v1'
-                - name: ReplayPassingsCommandV1
-                  sqlFilter: MessageName = 'ReplayPassingsCommandV1' AND AgentId = 'velotimer-v1'
+          subscriptions: []
         - name: velotime-timing
           subscriptions:
             - name: statistics
@@ -97,3 +216,5 @@ spec:
               rules:
                 - name: CourseConfigChangedV1
                   sqlFilter: MessageName = 'CourseConfigChangedV1'
+                - name: FacilitySportChangedV1
+                  sqlFilter: MessageName = 'FacilitySportChangedV1'

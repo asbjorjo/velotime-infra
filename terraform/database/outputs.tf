@@ -51,3 +51,24 @@ output "keycloak_database_password" {
 output "database_admin_database" {
   value = upcloud_managed_database_postgresql.instance.primary_database
 }
+
+# Pools listen on their own port on the database host; the pool name takes the place of the database name.
+output "velotime_pool_name" {
+  value = upcloud_managed_database_connection_pool.velotime.name
+}
+
+output "velotime_pool_port" {
+  value = regex(":([0-9]+)/", upcloud_managed_database_connection_pool.velotime.connection_uri)[0]
+  # The URI carries the password; the provider may mark it sensitive.
+  sensitive = true
+}
+
+output "keycloak_pool_name" {
+  value = upcloud_managed_database_connection_pool.keycloak.name
+}
+
+output "keycloak_pool_port" {
+  value = regex(":([0-9]+)/", upcloud_managed_database_connection_pool.keycloak.connection_uri)[0]
+  # The URI carries the password; the provider may mark it sensitive.
+  sensitive = true
+}

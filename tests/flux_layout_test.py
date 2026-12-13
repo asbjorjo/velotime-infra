@@ -1,4 +1,4 @@
-import fnmatch
+import json
 import re
 import subprocess
 import tempfile
@@ -31,23 +31,24 @@ def identity(resource):
     )
 
 
-def log_record_is_excluded(expressions, resource_attributes):
-    for expression in expressions:
-        match = re.fullmatch(
-            r'resource\.attributes\["([^"]+)"\] == "([^"]+)"',
-            expression,
-        )
-        if match is None:
-            raise AssertionError(f"Unsupported log exclusion expression: {expression}")
-        if resource_attributes.get(match.group(1)) == match.group(2):
-            return True
-    return False
-
-
 class FluxLayoutTests(unittest.TestCase):
+    CLUSTER = "clusters/development"
+    ENVIRONMENT = "development"
+    WEBUI_MEMORY_REQUEST = "256Mi"
+    WEBUI_HOST = "development.veloti.me"
+    AUTH_HOST = "auth.development.veloti.me"
+    # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
+    MESSAGEBUS_SAS = False
+    STATISTICS_CLIENT_SECRET = False
+    USER_DIRECTORY_CLIENT_SECRET = False
+    # Development runs no standalone database, node or cluster telemetry collector.
+    STANDALONE_COLLECTORS = ()
+    # Other production-only root Kustomizations with no dependants.
+    STANDALONE_ROOTS = ()
+
     @classmethod
     def setUpClass(cls):
-        cls.root = build(ROOT / "clusters/development")
+        cls.root = build(ROOT / cls.CLUSTER)
         cls.gates = {
             resource["metadata"]["name"]: resource
             for resource in cls.root if resource["apiVersion"] == FLUX_API
@@ -66,24 +67,22 @@ class FluxLayoutTests(unittest.TestCase):
             for name, (_, resource) in cls.components.items()
             if resource["spec"]["sourceRef"]["name"] == "flux-system"
         }
-        cls.database_resources = build(
-            ROOT / cls.gates["database-opentelemetry-collector"]["spec"]["path"],
-        )
-        cls.node_resources = build(
-            ROOT / cls.gates["node-telemetry-collector"]["spec"]["path"],
-        )
-        cls.cluster_resources = build(
-            ROOT / cls.gates["cluster-telemetry-collector"]["spec"]["path"],
-        )
+        cls.collector_resources = {
+            name: build(ROOT / cls.gates[name]["spec"]["path"])
+            for name in cls.STANDALONE_COLLECTORS
+        }
+        cls.standalone_resources = {
+            name: build(ROOT / cls.gates[name]["spec"]["path"])
+            for name in cls.STANDALONE_ROOTS
+        }
+        cls.database_resources = cls.collector_resources.get("database-opentelemetry-collector", [])
+        cls.node_resources = cls.collector_resources.get("node-telemetry-collector", [])
+        cls.cluster_resources = cls.collector_resources.get("cluster-telemetry-collector", [])
 
     def test_root_manages_instance_layer_gates_and_standalone_collectors(self):
-        self.assertEqual(set(self.gates), {
-            *LAYERS,
-            "database-opentelemetry-collector",
-            "node-telemetry-collector",
-            "cluster-telemetry-collector",
-        })
-        self.assertEqual(len(self.root), 7)
+        standalone = {*self.STANDALONE_COLLECTORS, *self.STANDALONE_ROOTS}
+        self.assertEqual(set(self.gates), {*LAYERS, *standalone})
+        self.assertEqual(len(self.root), 1 + len(LAYERS) + len(standalone))
         self.assertEqual(
             [resource["kind"] for resource in self.root].count("FluxInstance"), 1,
         )
@@ -170,7 +169,7 @@ class FluxLayoutTests(unittest.TestCase):
                     self.assertTrue((path / "kustomization.yaml").is_file())
                     self.assertTrue(
                         path.is_relative_to(ROOT / layer)
-                        or path.is_relative_to(ROOT / "clusters/development" / layer),
+                        or path.is_relative_to(ROOT / self.CLUSTER / layer),
                     )
 
     def test_component_dependencies_are_acyclic(self):
@@ -191,9 +190,8 @@ class FluxLayoutTests(unittest.TestCase):
         owners = {}
         workloads = {
             **self.workloads,
-            "database-opentelemetry-collector": self.database_resources,
-            "node-telemetry-collector": self.node_resources,
-            "cluster-telemetry-collector": self.cluster_resources,
+            **self.collector_resources,
+            **self.standalone_resources,
         }
         for component, resources in workloads.items():
             for resource in resources:
@@ -251,36 +249,31 @@ class FluxLayoutTests(unittest.TestCase):
             self.components["velotime-migration"][1]["spec"]["dependsOn"],
         )
 
-    def test_velotime_webui_fixed_replicas(self):
+    def test_velotime_fixed_replicas(self):
         resources = self.workloads["velotime"]
         release = next(resource for resource in resources if resource["kind"] == "HelmRelease")
-        self.assertEqual(
-            release["spec"]["values"]["webui"]["resources"]["requests"]["memory"], "256Mi",
-        )
+        values = release["spec"]["values"]
+        self.assertEqual(values["webui"]["resources"]["requests"]["memory"], self.WEBUI_MEMORY_REQUEST)
         self.assertFalse(any(
             resource["kind"] == "HorizontalPodAutoscaler" for resource in resources
         ))
-        patches = release["spec"]["postRenderers"][0]["kustomize"]["patches"]
-        deployments = [
-            {
-                "apiVersion": "apps/v1", "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {"replicas": 1},
-            }
-            for name in ("velotime-webui", "velotime-module-timing-api")
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "deployments.yaml").write_text(yaml.safe_dump_all(deployments))
-            (path / "kustomization.yaml").write_text(yaml.safe_dump({
-                "apiVersion": "kustomize.config.k8s.io/v1beta1",
-                "kind": "Kustomization",
-                "resources": ["deployments.yaml"],
-                "patches": patches,
-            }))
-            rendered = {resource["metadata"]["name"]: resource for resource in build(path)}
-        self.assertEqual(rendered["velotime-webui"]["spec"]["replicas"], 2)
-        self.assertEqual(rendered["velotime-module-timing-api"]["spec"]["replicas"], 1)
+        # Post-renderers may only place the replay lanes on their node group, never change replicas or autoscaling.
+        for renderer in release["spec"].get("postRenderers", []):
+            for patch in renderer["kustomize"]["patches"]:
+                self.assertEqual(
+                    {"kind": "Deployment", "name": "velotime-module-(timing|statistics)-processor-replay"},
+                    patch["target"],
+                )
+                for op in yaml.safe_load(patch["patch"]):
+                    self.assertTrue(op["path"].startswith(("/spec/template/metadata/labels/", "/spec/template/spec/")))
+                    self.assertNotIn("replicas", op["path"])
+        for name in ("webui", "module-timing-api", "module-facilities-api", "module-statistics-api"):
+            self.assertEqual(values[name]["replicaCount"], 2, name)
+
+    def test_development_webui_keeps_the_development_environment(self):
+        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+        self.assertEqual("Development", release["spec"]["values"]["webui"]["environment"])
+        self.assertNotIn("postRenderers", release["spec"])
 
     def test_statistics_api_uses_existing_vault_messagebus_connection_string(self):
         self.assert_uses_existing_vault_messagebus_connection_string("module-statistics-api")
@@ -305,6 +298,10 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(spec["target"]["name"], secret_name)
         self.assertEqual(spec["target"]["creationPolicy"], "Owner")
         self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
+        if not self.MESSAGEBUS_SAS:
+            self.assertNotIn("ConnectionStrings__MessageBus", spec["target"]["template"]["data"])
+            self.assertFalse([e for e in spec["data"] if e["secretKey"].startswith("ConnectionStrings__MessageBus")])
+            return
         self.assertEqual(
             spec["target"]["template"]["data"]["ConnectionStrings__MessageBus"],
             "{{ .ConnectionStrings__MessageBus }}",
@@ -323,6 +320,26 @@ class FluxLayoutTests(unittest.TestCase):
             {"name": "velotime-secrets"},
             self.components["velotime"][1]["spec"]["dependsOn"],
         )
+
+    def test_statistics_processor_client_secret_follows_its_keycloak_identity(self):
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-statistics-processor"
+        )
+        keys = [entry["secretKey"] for entry in secret["spec"]["data"]]
+        template = secret["spec"]["target"]["template"]["data"]
+        self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in keys)
+        self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in template)
+
+    def test_webui_directory_client_secret_follows_its_keycloak_identity(self):
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "webui"
+        )
+        keys = [entry["secretKey"] for entry in secret["spec"]["data"]]
+        template = secret["spec"]["target"]["template"]["data"]
+        self.assertEqual(self.USER_DIRECTORY_CLIENT_SECRET, "USER_DIRECTORY_CLIENT_SECRET" in keys)
+        self.assertEqual(self.USER_DIRECTORY_CLIENT_SECRET, "USER_DIRECTORY_CLIENT_SECRET" in template)
 
     def test_profiles_uses_existing_vault_database_and_cache_credentials(self):
         release = next(
@@ -355,6 +372,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         for key in remote_keys.values():
@@ -380,9 +399,9 @@ class FluxLayoutTests(unittest.TestCase):
                 "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb"
             ),
             "ConnectionStrings__velotimedb": (
-                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database=velotimedb"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -421,6 +440,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
         self.assertEqual(spec["target"]["template"]["data"], {
@@ -430,14 +451,43 @@ class FluxLayoutTests(unittest.TestCase):
                 "@{{ .VELOTIMEDB_HOST }}:{{ .VELOTIMEDB_PORT }}/velotimedb?sslmode=require"
             ),
             "ConnectionStrings__velotimedb": (
-                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
                 "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-                "Database=velotimedb;SSL Mode=Require"
+                "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
             ),
         })
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
+
+    def test_schema_migrations_connect_directly_not_through_the_pool(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        domains = release["spec"]["values"]["migrationJobs"]["domains"]
+        self.assertEqual(set(domains), {
+            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
+        })
+        for domain, overrides in domains.items():
+            with self.subTest(domain=domain):
+                self.assertEqual(overrides["existingSecret"], "velotime-migration-database")
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == "velotime-migration-database"
+        )
+        self.assertEqual(secret["spec"]["target"]["template"]["data"], {
+            "ConnectionStrings__velotimedb": (
+                "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+                "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
+                "Database=velotimedb;SSL Mode=Require"
+            ),
+        })
+        self.assertEqual(
+            {entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]}["VELOTIMEDB_PORT"],
+            "velotime-database-port",
+        )
 
     def test_displays_and_access_apis_use_existing_vault_database_and_cache_credentials(self):
         release = next(
@@ -467,8 +517,10 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
-            "STRAVA_CLIENT_ID": "velotime-strava-client-id",
-            "STRAVA_CLIENT_SECRET": "velotime-strava-client-secret",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
+            "STRAVA_CLIENT_ID": "keycloak-strava-client-id",
+            "STRAVA_CLIENT_SECRET": "keycloak-strava-client-secret",
             "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
@@ -476,9 +528,15 @@ class FluxLayoutTests(unittest.TestCase):
         data = spec["target"]["template"]["data"]
         self.assertEqual(data["Export__Strava__ClientSecret"], "{{ .STRAVA_CLIENT_SECRET }}")
         self.assertNotIn("ConnectionStrings__cache", data)
-        patch = yaml.safe_load((ROOT / "clusters/development/applications/velotime/helmrelease-patch.yaml").read_text())
-        self.assertEqual(patch["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
-                         "https://development.veloti.me/export/strava/callback")
+        self.assertIn("{{ .VELOTIMEDB_POOL_PORT }}", data["ConnectionStrings__velotimedb"])
+        self.assertEqual(release["spec"]["values"]["migrationJobs"]["domains"]["export"],
+                         {"existingSecret": "velotime-migration-database"})
+        for cluster, host in (("development", "development.veloti.me"), ("production", "production.veloti.me")):
+            with self.subTest(cluster=cluster):
+                patch = yaml.safe_load(
+                    (ROOT / f"clusters/{cluster}/applications/velotime/helmrelease-patch.yaml").read_text())
+                self.assertEqual(patch["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
+                                 f"https://{host}/export/strava/callback")
 
     def assert_module_api_secret(self, release, name):
         self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
@@ -506,6 +564,8 @@ class FluxLayoutTests(unittest.TestCase):
             "VELOTIMEDB_PORT": "velotime-database-port",
             "VELOTIMEDB_USER": "velotime-database-user",
             "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         for key in remote_keys.values():
@@ -518,9 +578,9 @@ class FluxLayoutTests(unittest.TestCase):
             "password={{ .CACHE_PASSWORD }},ssl=true"
         ))
         self.assertEqual(data["ConnectionStrings__velotimedb"], (
-            "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_PORT }};"
+            "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};"
             "Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};"
-            "Database=velotimedb;SSL Mode=Require"
+            "Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
         ))
         self.assertNotIn("ConnectionStrings__MessageBus", data)
         dependencies = self.components["velotime"][1]["spec"]["dependsOn"]
@@ -538,6 +598,26 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(role=removed):
                 self.assertNotIn(removed, roles)
         self.assertNotIn("realm", roles["velotime-users-migration"]["composites"])
+
+    def test_service_accounts_hold_their_realm_roles(self):
+        # VeloTimer maps these realm roles to platform permissions (AccessRealmRoles.ServicePermissions); a service
+        # account without its role gets 403 from the APIs it calls.
+        realm = yaml.safe_load(
+            (ROOT / "applications/keycloak-realm/keycloakrealmimport.yaml").read_text(),
+        )
+        roles = {role["name"] for role in realm["spec"]["realm"]["roles"]["realm"]}
+        clients = {
+            resource["metadata"]["name"]: resource
+            for resource in self.workloads["keycloak-clients"] if resource["kind"] == "KeycloakOIDCClient"
+        }
+        expected = {
+            "velotime.statistics.processor": "statistics-processor",
+            "velotime.users.migration": "velotime-users-migration",
+        }
+        for client, role in expected.items():
+            with self.subTest(client=client):
+                self.assertIn(role, roles)
+                self.assertIn(role, clients[client]["spec"]["client"]["serviceAccountRoles"])
 
     def test_webui_has_cache_but_no_messagebus_and_no_notifications_topic(self):
         release = next(
@@ -558,15 +638,12 @@ class FluxLayoutTests(unittest.TestCase):
             [entry["secretKey"] for entry in secret["spec"]["data"]],
         )
         values = release["spec"]["values"]
-        self.assertEqual(
-            values["global"]["oidcAudience"], "https://development.veloti.me",
-        )
-        self.assertEqual(
-            values["global"]["oidcAuthority"], "https://auth.development.veloti.me/",
-        )
+        self.assertEqual(values["global"]["oidcAudience"], f"https://{self.WEBUI_HOST}")
+        self.assertEqual(values["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+        # A cluster without a topology override uses the chart's own topology.
         self.assertNotIn(
             "velotime-notifications",
-            [topic["name"] for topic in values["messageBusTopology"]["topics"]],
+            [topic["name"] for topic in values.get("messageBusTopology", {}).get("topics", [])],
         )
 
     def test_development_agent_topology_matches_chart_control_plane(self):
@@ -579,7 +656,7 @@ class FluxLayoutTests(unittest.TestCase):
             for topic in release["spec"]["values"]["messageBusTopology"]["topics"]
         }
         agent = {sub["name"]: sub for sub in topics["velotime-agent"]["subscriptions"]}
-        self.assertEqual(set(agent), {"timing", "infrastructure"})
+        self.assertEqual(set(agent), {"timing", "timing-replay", "infrastructure"})
         self.assertEqual(
             [rule["name"] for rule in agent["infrastructure"]["rules"]],
             [
@@ -589,6 +666,85 @@ class FluxLayoutTests(unittest.TestCase):
         )
         # Agents provision their own per-agent subscriptions on the control topic.
         self.assertEqual(topics["velotime-agent-control"]["subscriptions"], [])
+
+    def test_development_live_processors_take_replayed_passings(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        values = release["spec"]["values"]
+        topics = {
+            topic["name"]: {sub["name"]: sub for sub in topic["subscriptions"]}
+            for topic in values["messageBusTopology"]["topics"]
+        }
+        live = {
+            ("velotime-agent", "timing"): "PassingObservedV1",
+            ("velotime-timing", "statistics"): "PassingRecordedV1",
+        }
+        for (topic, name), rule in live.items():
+            with self.subTest(topic=topic):
+                subscription = topics[topic][name]
+                self.assertTrue(subscription["requiresSession"])
+                self.assertIn({"name": rule, "sqlFilter": f"MessageName = '{rule}'"}, subscription["rules"])
+                self.assertFalse(any(sub.endswith("-replay") for sub in topics[topic]))
+        for processor in ("module-timing-processor", "module-statistics-processor"):
+            with self.subTest(processor=processor):
+                self.assertEqual(values[processor]["replay"], {"enabled": False})
+
+    def test_development_installs_charts_from_the_develop_branch(self):
+        # The base pins the published charts (production); development overrides them with VeloTimer's develop branch.
+        source = next(
+            resource for resource in self.workloads["velotime-namespace"]
+            if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
+        )
+        self.assertEqual(source["spec"]["ref"], {"branch": "develop"})
+        for component in ("velotime", "velotime-migration"):
+            with self.subTest(component=component):
+                self.assertFalse([
+                    resource for resource in self.workloads[component] if resource["kind"] == "OCIRepository"
+                ])
+                release = next(
+                    resource for resource in self.workloads[component] if resource["kind"] == "HelmRelease"
+                )
+                self.assertNotIn("chartRef", release["spec"])
+                self.assertEqual(release["spec"]["chart"]["spec"]["chart"], f"./charts/{component}")
+                self.assertEqual(release["spec"]["chart"]["spec"]["sourceRef"], {
+                    "kind": "GitRepository", "name": "velotime", "namespace": "flux-system",
+                })
+
+    def test_development_runs_no_metrics_server_or_standalone_collectors(self):
+        self.assertNotIn("metrics-server", self.components)
+        self.assertIn(
+            "metrics-server/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text(),
+        )
+        for name in ("database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector"):
+            with self.subTest(collector=name):
+                self.assertNotIn(name, self.gates)
+                self.assertFalse((ROOT / self.CLUSTER / name).exists())
+
+    def test_development_runs_no_replay_nodes(self):
+        self.assertNotIn("replay-nodes", self.gates)
+        self.assertNotIn("replay-nodes", self.components)
+        self.assertFalse((ROOT / self.CLUSTER / "replay-nodes").exists())
+        release = next(resource for resource in self.workloads["velotime"] if resource["kind"] == "HelmRelease")
+        self.assertNotIn("postRenderers", release["spec"])
+
+    def test_development_runs_no_keda(self):
+        self.assertNotIn("keda", self.components)
+        self.assertIn("keda/flux-kustomization.yaml", (ROOT / "infrastructure/kustomization.yaml").read_text())
+
+    def test_reloader_rolls_annotated_workloads_in_every_cluster(self):
+        # Pods pick up refreshed ExternalSecrets (connection strings, keys) without a manual restart.
+        self.assertEqual(self.components["reloader"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["reloader"][1]["spec"])
+        release = next(
+            resource for resource in self.workloads["reloader"] if resource["kind"] == "HelmRelease"
+        )
+        values = release["spec"]["values"]["reloader"]
+        # Infrastructure reconciles before the velotime namespace exists.
+        self.assertTrue(values["watchGlobally"])
+        self.assertEqual(values["reloadStrategy"], "annotations")
+        self.assertIn("requests", values["deployment"]["resources"])
 
     def test_keycloak_database_secrets_are_owned_by_grant(self):
         for name in ("keycloak-db-secret", "keycloak-db-admin-secret"):
@@ -613,11 +769,13 @@ class FluxLayoutTests(unittest.TestCase):
             for option in keycloak["spec"]["additionalOptions"]
         }
         self.assertEqual(
-            keycloak_options["db-url-properties"]["value"], "?sslmode=require",
+            keycloak_options["db-url-properties"]["value"], "?sslmode=require&prepareThreshold=0",
         )
 
         database_templates = []
         for component in ("velotime-bootstrap-secrets", "velotime-secrets"):
+            if component not in self.workloads:
+                continue
             database_templates.extend(
                 resource["spec"]["target"]["template"]["data"]
                 for resource in self.workloads[component]
@@ -662,7 +820,7 @@ class FluxLayoutTests(unittest.TestCase):
         base_route = next(resource for resource in base_resources if resource["kind"] == "HTTPRoute")
         self.assertEqual(route["spec"]["rules"], base_route["spec"]["rules"])
 
-    def test_development_gateway_scrapes_keycloak_and_preserves_otlp_pipelines(self):
+    def test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines(self):
         collector = next(
             resource for resource in self.workloads["opentelemetry-collector"]
             if resource["kind"] == "OpenTelemetryCollector"
@@ -684,10 +842,14 @@ class FluxLayoutTests(unittest.TestCase):
         )["spec"]["config"]
         self.assertEqual(config["receivers"]["otlp"], base["receivers"]["otlp"])
         for signal in ("logs", "traces"):
-            self.assertEqual(config["service"]["pipelines"][signal], base["service"]["pipelines"][signal])
+            self.assertEqual(config["service"]["pipelines"][signal], {
+                **base["service"]["pipelines"][signal],
+                "processors": ["resource/environment"],
+            })
         self.assertEqual(config["service"]["pipelines"]["metrics"], {
             **base["service"]["pipelines"]["metrics"],
             "receivers": ["otlp", "prometheus"],
+            "processors": ["resource/environment"],
         })
         self.assertEqual(config["exporters"]["otlp"]["tls"], base["exporters"]["otlp"]["tls"])
 
@@ -756,6 +918,109 @@ class FluxLayoutTests(unittest.TestCase):
             "namespace": "velotime-instrumentation",
         }])
 
+    def test_load_balancer_drops_frozen_nodes_quickly(self):
+        # Frozen-node routing (2026-12-10): externalTrafficPolicy Local gives the gateway Service a healthCheckNodePort,
+        # and the UpCloud CCM health-checks it over HTTP only while health_check_type and health_check_url stay unset.
+        cilium = next(r for r in self.workloads["cilium"] if r["kind"] == "HelmRelease")
+        self.assertEqual("Local", cilium["spec"]["values"]["gatewayAPI"]["externalTrafficPolicy"])
+        self.assertTrue(cilium["spec"]["values"]["gatewayAPI"]["enabled"])
+        gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
+        config = json.loads(
+            gateway["spec"]["infrastructure"]["annotations"]["service.beta.kubernetes.io/upcloud-load-balancer-config"]
+        )
+        listeners = [listener["name"] for listener in gateway["spec"]["listeners"]]
+        self.assertEqual(listeners, [backend["name"] for backend in config["backends"]])
+        for backend in config["backends"]:
+            with self.subTest(backend=backend["name"]):
+                properties = backend["properties"]
+                self.assertNotIn("health_check_type", properties)
+                self.assertNotIn("health_check_url", properties)
+                self.assertEqual((3, 2, 2), (properties["health_check_interval"], properties["health_check_fall"],
+                                             properties["health_check_rise"]))
+                self.assertEqual((10, 3600), (properties["timeout_server"], properties["timeout_tunnel"]))
+
+    def test_gateway_checks_current_accepted_and_programmed_conditions(self):
+        checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
+        gateway_check = next(check for check in checks if check["kind"] == "Gateway")
+        environment = celpy.Environment()
+        program = environment.program(environment.compile(gateway_check["current"]))
+        for generation in (1, 2):
+            for accepted in ("True", "False", "Unknown"):
+                for programmed in ("True", "False", "Unknown"):
+                    resource = {
+                        "metadata": {"generation": 2},
+                        "status": {"conditions": [
+                            {
+                                "type": "Accepted", "status": accepted,
+                                "observedGeneration": generation,
+                            },
+                            {
+                                "type": "Programmed", "status": programmed,
+                                "observedGeneration": generation,
+                            },
+                        ]},
+                    }
+                    with self.subTest(
+                        generation=generation, accepted=accepted, programmed=programmed,
+                    ):
+                        self.assertEqual(
+                            bool(program.evaluate(dict(json_to_cel(resource)))),
+                            generation == 2 and accepted == programmed == "True",
+                        )
+
+    def test_every_component_source_exists_in_its_layer(self):
+        for layer, resources in self.layers.items():
+            sources = {
+                identity(resource)
+                for resource in resources if resource["kind"] == "GitRepository"
+            }
+            sources.update(
+                identity(resource)
+                for name, workload in self.workloads.items()
+                if self.components[name][0] == layer
+                for resource in workload if resource["kind"] == "GitRepository"
+            )
+            for name, (owner, resource) in self.components.items():
+                if owner != layer:
+                    continue
+                source = resource["spec"]["sourceRef"]
+                if source["name"] == "flux-system":
+                    continue
+                with self.subTest(component=name):
+                    self.assertIn((
+                        "source.toolkit.fluxcd.io/v1", "GitRepository",
+                        source.get("namespace", resource["metadata"]["namespace"]),
+                        source["name"],
+                    ), sources)
+
+    def test_shared_bases_have_no_development_settings_and_all_build(self):
+        for layer in LAYERS:
+            for path in (ROOT / layer).rglob("*.yaml"):
+                with self.subTest(path=path):
+                    self.assertNotIn("development", path.read_text())
+            for path in (ROOT / layer).rglob("kustomization.yaml"):
+                with self.subTest(path=path.parent):
+                    build(path.parent)
+
+    def test_telemetry_is_labelled_with_cluster_environment(self):
+        collector = next(
+            resource for resource in self.workloads["opentelemetry-collector"]
+            if resource["kind"] == "OpenTelemetryCollector"
+        )
+        config = collector["spec"]["config"]
+        self.assertEqual(config["processors"]["resource/environment"]["attributes"], [{
+            "key": "deployment.environment.name", "value": self.ENVIRONMENT, "action": "upsert",
+        }])
+        for name, pipeline in config["service"]["pipelines"].items():
+            with self.subTest(pipeline=name):
+                self.assertEqual(pipeline["processors"], ["resource/environment"])
+                self.assertEqual(pipeline["exporters"], ["otlp"])
+                self.assertIn("otlp", pipeline["receivers"])
+
+
+class StandaloneCollectorTests:
+    """Checks for the standalone database, node and cluster telemetry collectors, which only production runs."""
+
     def test_database_collector_is_standalone_and_has_no_dependants(self):
         name = "database-opentelemetry-collector"
         kustomizations = list(self.gates.values()) + [
@@ -772,7 +1037,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertNotIn(name, self.components)
         spec = self.gates[name]["spec"]
         self.assertEqual(spec["dependsOn"], [{"name": "services"}])
-        self.assertEqual(spec["path"], "./clusters/development/database-opentelemetry-collector")
+        self.assertEqual(spec["path"], f"./{self.CLUSTER}/database-opentelemetry-collector")
         self.assertEqual(spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"})
         self.assertEqual(spec["healthChecks"], [{
             "apiVersion": "apps/v1",
@@ -799,10 +1064,10 @@ class FluxLayoutTests(unittest.TestCase):
         for name, (kind, workload, resources) in expected.items():
             spec = self.gates[name]["spec"]
             with self.subTest(component=name):
-                self.assertTrue(spec["suspend"])
+                self.assertNotIn("suspend", spec)
                 self.assertEqual(spec["dependsOn"], [{"name": "services"}])
                 self.assertEqual(
-                    spec["path"], f"./clusters/development/{name}",
+                    spec["path"], f"./{self.CLUSTER}/{name}",
                 )
                 self.assertEqual(
                     spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"},
@@ -828,10 +1093,9 @@ class FluxLayoutTests(unittest.TestCase):
                         ],
                     )
 
-    def test_node_collector_has_bounded_node_collection_and_explicit_log_selectors(self):
-        resources = self.node_resources
+    def test_node_collector_collects_node_metrics_only(self):
         collector = next(
-            resource for resource in resources
+            resource for resource in self.node_resources
             if resource["kind"] == "OpenTelemetryCollector"
         )
         config = collector["spec"]["config"]
@@ -842,57 +1106,8 @@ class FluxLayoutTests(unittest.TestCase):
             if resource["kind"] == "OpenTelemetryCollector"
         ))
         self.assertEqual(collector["spec"]["serviceAccount"], "node-telemetry")
-        filelog = config["receivers"]["filelog"]
-        self.assertEqual(filelog["start_at"], "end")
-        self.assertNotIn("storage", filelog)
-        self.assertNotIn("file_storage", config.get("extensions", {}))
-        self.assertEqual(filelog["include"], ["/var/log/pods/*/*/*.log"])
-        self.assertEqual(len(filelog["exclude"]), 3)
-        for pod_name in (
-            "node-telemetry-collector-abc123",
-            "cluster-telemetry-collector-abc123",
-        ):
-            path = f"/var/log/pods/velotime-instrumentation_{pod_name}_uid/collector/0.log"
-            self.assertTrue(any(
-                fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-            ))
-        for namespace, excluded in (("velotime", True), ("default", False)):
-            path = f"/var/log/pods/{namespace}_example-abc123_uid/app/0.log"
-            with self.subTest(namespace=namespace):
-                self.assertEqual(any(
-                    fnmatch.fnmatch(path, pattern) for pattern in filelog["exclude"]
-                ), excluded)
-
-        selectors = config["processors"]["filter/logs"]["logs"]["log_record"]
-        expected = (
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "node-agent"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/collector": "cluster-state"}, True),
-            ({"k8s.pod.annotation.telemetry.velotime.io/otlp-logs": "true"}, True),
-            ({"k8s.namespace.name": "default"}, False),
-            ({}, False),
-        )
-        for attributes, excluded in expected:
-            with self.subTest(attributes=attributes):
-                self.assertEqual(
-                    log_record_is_excluded(selectors, attributes), excluded,
-                )
-
-        annotation_keys = {
-            entry["key"]
-            for entry in config["processors"]["k8sattributes"]["extract"]["annotations"]
-        }
-        self.assertEqual(annotation_keys, {
-            "telemetry.velotime.io/collector",
-            "telemetry.velotime.io/otlp-logs",
-        })
-        missing_metadata_statements = config["processors"]["transform/log-metadata"][
-            "log_statements"
-        ][0]["statements"]
-        self.assertTrue(any(
-            "telemetry.velotime.io/k8s-metadata-missing" in statement
-            and 'resource.attributes["k8s.pod.name"] == nil' in statement
-            for statement in missing_metadata_statements
-        ))
+        self.assertEqual(set(config["receivers"]), {"kubeletstats", "hostmetrics"})
+        self.assertNotIn("logs", config["service"]["pipelines"])
 
     def test_node_collector_mounts_host_data_read_only_and_uses_minimal_rbac(self):
         collector = next(
@@ -904,7 +1119,7 @@ class FluxLayoutTests(unittest.TestCase):
             volume["name"]: volume["hostPath"]["path"]
             for volume in collector["spec"]["volumes"]
         }
-        self.assertEqual(volumes, {"pod-logs": "/var/log/pods", "host-root": "/"})
+        self.assertEqual(volumes, {"host-root": "/"})
         mounts = {
             mount["name"]: mount
             for mount in collector["spec"]["volumeMounts"]
@@ -975,7 +1190,6 @@ class FluxLayoutTests(unittest.TestCase):
     def test_node_and_cluster_collectors_export_metrics_to_existing_gateway(self):
         expected_receivers = {
             "node-telemetry-collector": {
-                "logs": ["filelog"],
                 "metrics": ["kubeletstats", "hostmetrics"],
             },
             "cluster-telemetry-collector": {
@@ -1071,7 +1285,9 @@ class FluxLayoutTests(unittest.TestCase):
         for job, component in zip(jobs, ("DATABASE", "CACHE")):
             with self.subTest(component=component):
                 self.assertEqual(job["job_name"], f"velotime-{component.lower()}")
-                self.assertEqual(job["scheme"], "http")
+                self.assertEqual(job["scheme"], "https")
+                # The metrics endpoints present certificates the collector cannot verify.
+                self.assertEqual(job["tls_config"], {"insecure_skip_verify": True})
                 self.assertEqual(job["metrics_path"], "/metrics")
                 self.assertEqual(job["static_configs"], [
                     {"targets": [f"${{env:{component}_HOST}}:9273"]},
@@ -1103,68 +1319,497 @@ class FluxLayoutTests(unittest.TestCase):
             {"logs", "metrics", "traces"},
         )
 
-    def test_gateway_checks_current_accepted_and_programmed_conditions(self):
-        checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
-        gateway_check = next(check for check in checks if check["kind"] == "Gateway")
-        environment = celpy.Environment()
-        program = environment.program(environment.compile(gateway_check["current"]))
-        for generation in (1, 2):
-            for accepted in ("True", "False", "Unknown"):
-                for programmed in ("True", "False", "Unknown"):
-                    resource = {
-                        "metadata": {"generation": 2},
-                        "status": {"conditions": [
-                            {
-                                "type": "Accepted", "status": accepted,
-                                "observedGeneration": generation,
-                            },
-                            {
-                                "type": "Programmed", "status": programmed,
-                                "observedGeneration": generation,
-                            },
-                        ]},
-                    }
-                    with self.subTest(
-                        generation=generation, accepted=accepted, programmed=programmed,
-                    ):
-                        self.assertEqual(
-                            bool(program.evaluate(dict(json_to_cel(resource)))),
-                            generation == 2 and accepted == programmed == "True",
-                        )
 
-    def test_every_component_source_exists_in_its_layer(self):
-        for layer, resources in self.layers.items():
-            sources = {
-                identity(resource)
-                for resource in resources if resource["kind"] == "GitRepository"
-            }
-            sources.update(
-                identity(resource)
-                for name, workload in self.workloads.items()
-                if self.components[name][0] == layer
-                for resource in workload if resource["kind"] == "GitRepository"
+class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
+    """Runs the shared layout checks against clusters/production, plus its own values.
+
+    The development-only checks below are switched off; their production counterparts follow.
+    """
+
+    CLUSTER = "clusters/production"
+    ENVIRONMENT = "production"
+    WEBUI_HOST = "production.veloti.me"
+    WEBUI_MEMORY_REQUEST = "384Mi"
+    AUTH_HOST = "auth.veloti.me"
+    MESSAGEBUS_SAS = True
+    STATISTICS_CLIENT_SECRET = True
+    USER_DIRECTORY_CLIENT_SECRET = True
+    STANDALONE_COLLECTORS = (
+        "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
+    )
+    STANDALONE_ROOTS = ("replay-nodes",)
+    HTTP_SERVICES = (
+        "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
+        "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
+        "module-export-api",
+    )
+
+    test_bootstrap_runs_as_velotime_hook_after_migrations = None
+    test_development_agent_topology_matches_chart_control_plane = None
+    test_development_live_processors_take_replayed_passings = None
+    test_development_runs_no_keda = None
+    test_development_runs_no_replay_nodes = None
+    test_development_runs_no_metrics_server_or_standalone_collectors = None
+    test_development_installs_charts_from_the_develop_branch = None
+    test_development_keycloak_tracing_and_metrics_preserve_base_configuration = None
+    test_development_gateway_scrapes_keycloak_and_labels_otlp_pipelines = None
+    test_development_webui_keeps_the_development_environment = None
+
+    def release(self, component):
+        return next(
+            resource for resource in self.workloads[component]
+            if resource["kind"] == "HelmRelease"
+        )
+
+    def test_production_webui_runs_as_production_behind_the_gateway(self):
+        release = self.release("velotime")
+        self.assertNotEqual("Development", release["spec"]["values"]["webui"].get("environment", "Production"))
+        # From VeloTimer 2.5.0 the chart defaults webui.environment to Production and trusts forwarded headers,
+        # so production needs no post-renderer over the WebUI ConfigMap.
+        for renderer in release["spec"].get("postRenderers", []):
+            for patch in renderer["kustomize"]["patches"]:
+                self.assertNotEqual("ConfigMap", patch["target"]["kind"])
+
+    def test_production_files_name_no_development_hosts_or_vault(self):
+        for path in (ROOT / self.CLUSTER).rglob("*.yaml"):
+            with self.subTest(path=path):
+                text = path.read_text()
+                self.assertNotIn("development.veloti.me", text)
+                self.assertNotIn("velotime-development", text)
+                self.assertNotIn("clusters/development", text)
+
+    def test_production_flux_instance_syncs_production_from_main(self):
+        instance = yaml.safe_load(
+            (ROOT / self.CLUSTER / "flux-system/flux-instance.yaml").read_text(),
+        )
+        self.assertEqual(instance["spec"]["sync"]["path"], self.CLUSTER)
+        self.assertEqual(instance["spec"]["sync"]["ref"], "refs/heads/main")
+
+    def test_production_is_pinned_to_one_release(self):
+        # Production installs the published charts from GHCR, both at the same stable release; the chart version
+        # is the release version and the chart names that release's images.
+        self.assertFalse([
+            resource for resource in self.workloads["velotime-namespace"]
+            if resource["kind"] == "GitRepository"
+        ])
+        tags = set()
+        for component in ("velotime", "velotime-migration"):
+            with self.subTest(component=component):
+                source = next(
+                    resource for resource in self.workloads[component]
+                    if resource["kind"] == "OCIRepository"
+                )
+                self.assertEqual(source["apiVersion"], "source.toolkit.fluxcd.io/v1")
+                self.assertEqual(source["spec"]["url"], f"oci://ghcr.io/asbjorjo/charts/{component}")
+                self.assertEqual(set(source["spec"]["ref"]), {"tag"})
+                self.assertRegex(source["spec"]["ref"]["tag"], r"^\d+\.\d+\.\d+$")
+                self.assertEqual(source["spec"]["interval"], "1h")
+                self.assertEqual(
+                    source["spec"]["layerSelector"]["mediaType"],
+                    "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+                )
+                tags.add(source["spec"]["ref"]["tag"])
+                release = self.release(component)
+                self.assertNotIn("chart", release["spec"])
+                self.assertEqual(release["spec"]["chartRef"], {
+                    "kind": "OCIRepository",
+                    "name": source["metadata"]["name"],
+                    "namespace": source["metadata"]["namespace"],
+                })
+                self.assertNotIn("tag", release["spec"]["values"]["global"].get("image", {}))
+        self.assertEqual(len(tags), 1)
+
+    def test_production_hosts_and_certificate(self):
+        certificate = next(
+            resource for resource in self.workloads["gateway"] if resource["kind"] == "Certificate"
+        )
+        self.assertEqual(
+            set(certificate["spec"]["dnsNames"]),
+            {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "skati.me"},
+        )
+        values = self.release("velotime")["spec"]["values"]
+        self.assertEqual(values["webui"]["httpRoute"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
+        # skati.me opens the same WebUI on long track skating (VeloTimer docs/multi-sport-plan.md): the chart renders
+        # its route from webui.sportHosts, so the overlay no longer carries a hand-made one with the same name.
+        self.assertEqual(
+            values["webui"]["sportHosts"], [{"sport": "LongTrackSkating", "hostnames": ["skati.me"]}],
+        )
+        self.assertFalse(
+            any(
+                resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "webui-longtrackskating"
+                for resource in self.workloads["velotime"]
             )
-            for name, (owner, resource) in self.components.items():
-                if owner != layer:
-                    continue
-                source = resource["spec"]["sourceRef"]
-                if source["name"] == "flux-system":
-                    continue
-                with self.subTest(component=name):
-                    self.assertIn((
-                        "source.toolkit.fluxcd.io/v1", "GitRepository",
-                        source.get("namespace", resource["metadata"]["namespace"]),
-                        source["name"],
-                    ), sources)
+        )
+        self.assertEqual(
+            values["module-statistics-api"]["httpRoute"]["hostnames"], ["api.veloti.me"],
+        )
+        self.assertFalse(values["module-statistics-api"]["openApi"]["enabled"])
+        route = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "HTTPRoute"
+        )
+        self.assertEqual(route["spec"]["hostnames"], [self.AUTH_HOST])
+        external_dns = self.release("external-dns")
+        self.assertEqual(external_dns["spec"]["values"]["txtOwnerId"], "production")
+        self.assertEqual(external_dns["spec"]["values"]["domainFilters"], ["veloti.me"])
 
-    def test_shared_bases_have_no_development_settings_and_all_build(self):
-        for layer in LAYERS:
-            for path in (ROOT / layer).rglob("*.yaml"):
-                with self.subTest(path=path):
-                    self.assertNotIn("development", path.read_text())
-            for path in (ROOT / layer).rglob("kustomization.yaml"):
-                with self.subTest(path=path.parent):
-                    build(path.parent)
+    def test_production_external_dns_leaves_the_zone_apexes_to_terraform(self):
+        # A zone apex cannot be a CNAME: Terraform owns the veloti.me and skati.me apex A records, so external-dns
+        # must skip both even when a route names them, while it keeps publishing veloti.me subdomains.
+        args = self.release("external-dns")["spec"]["values"]["extraArgs"]
+        include = re.compile(args["regex-domain-filter"])
+        exclude = re.compile(args["regex-domain-exclusion"])
+
+        def managed(name):
+            return not exclude.search(name) and bool(include.search(name))
+
+        for name in ("production.veloti.me", "auth.veloti.me", "api.veloti.me", "www.veloti.me"):
+            self.assertTrue(managed(name), name)
+        for name in ("veloti.me", "skati.me", "development.skati.me", "notveloti.me"):
+            self.assertFalse(managed(name), name)
+        # The exclusion also drops the veloti.me zone, which the Azure provider picks with the same filters, so the
+        # zone name filter has to select it.
+        self.assertEqual(args["zone-name-filter"], "veloti.me")
+        store = next(
+            resource for resource in self.workloads["external-secrets-crs"]
+            if resource["kind"] == "ClusterSecretStore"
+        )
+        self.assertEqual(
+            store["spec"]["provider"]["azurekv"]["vaultUrl"],
+            "https://velotime-production.vault.azure.net",
+        )
+
+    def test_production_validates_veloti_me_over_dns01(self):
+        # veloti.me was on the certificate ahead of the v1 cut-over, while its record still pointed at v1, so HTTP-01
+        # could not reach it and only veloti.me (and www) use DNS-01. Terraform owns the apex record since.
+        issuer = next(
+            resource for resource in self.workloads["cert-manager-issuer"]
+            if resource["kind"] == "ClusterIssuer"
+        )
+        solvers = issuer["spec"]["acme"]["solvers"]
+        self.assertIn("http01", solvers[0])
+        self.assertNotIn("selector", solvers[0])
+        # skati.me also validates over DNS-01, so its certificate does not wait on the apex record.
+        dns01 = [solver for solver in solvers if "dns01" in solver]
+        self.assertEqual(
+            [(solver["selector"], solver["dns01"]["azureDNS"]["hostedZoneName"]) for solver in dns01],
+            [({"dnsNames": ["veloti.me", "www.veloti.me"]}, "veloti.me"), ({"dnsNames": ["skati.me"]}, "skati.me")],
+        )
+        for solver in dns01:
+            azure = solver["dns01"]["azureDNS"]
+            self.assertEqual(
+                azure["clientSecretSecretRef"], {"name": "cert-manager-azure-dns", "key": "client-secret"},
+            )
+            for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
+                self.assertRegex(azure[field], r"^\$\{AZURE_DNS_[A-Z_]+\}$")
+
+        gate = self.components["cert-manager-issuer"][1]["spec"]
+        self.assertIn({"name": "cert-manager-dns01-secrets"}, gate["dependsOn"])
+        self.assertEqual(
+            gate["postBuild"]["substituteFrom"],
+            [{"kind": "Secret", "name": "cert-manager-azure-dns-vars"}],
+        )
+        secrets = {
+            (resource["metadata"]["namespace"], resource["spec"]["target"]["name"]): {
+                entry["secretKey"]: entry["remoteRef"]["key"] for entry in resource["spec"]["data"]
+            }
+            for resource in self.workloads["cert-manager-dns01-secrets"]
+            if resource["kind"] == "ExternalSecret"
+        }
+        self.assertEqual(
+            secrets[("cert-manager", "cert-manager-azure-dns")],
+            {"client-secret": "external-dns-azure-client-secret"},
+        )
+        variables = secrets[("flux-system", "cert-manager-azure-dns-vars")]
+        for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
+            self.assertIn(azure[field][2:-1], variables)
+
+    def test_production_redirects_www_to_the_apex(self):
+        route = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HTTPRoute" and resource["metadata"]["name"] == "www-redirect"
+        )
+        self.assertEqual(route["spec"]["hostnames"], ["www.veloti.me"])
+        self.assertEqual(
+            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+        )
+        # One catch-all rule; no path filter, so the path and query carry over.
+        (rule,) = route["spec"]["rules"]
+        self.assertNotIn("matches", rule)
+        (redirect,) = rule["filters"]
+        self.assertEqual(redirect["type"], "RequestRedirect")
+        self.assertEqual(
+            redirect["requestRedirect"], {"scheme": "https", "hostname": "veloti.me", "statusCode": 301},
+        )
+        certificate = next(
+            resource for resource in self.workloads["gateway"] if resource["kind"] == "Certificate"
+        )
+        self.assertIn("www.veloti.me", certificate["spec"]["dnsNames"])
+
+    def test_production_redirects_v1_info_screens_to_basic_displays(self):
+        route = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HTTPRoute"
+            and resource["metadata"]["name"] == "legacy-info-screen-redirects"
+        )
+        # v1 screens ask for veloti.me, served here since the cut-over.
+        self.assertEqual(route["spec"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
+        self.assertEqual(
+            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+        )
+        targets = {}
+        for rule in route["spec"]["rules"]:
+            (redirect,) = rule["filters"]
+            self.assertEqual(redirect["type"], "RequestRedirect")
+            self.assertEqual(redirect["requestRedirect"]["statusCode"], 302)
+            path = redirect["requestRedirect"]["path"]
+            self.assertEqual(path["type"], "ReplaceFullPath")
+            for match in rule["matches"]:
+                self.assertEqual(match["path"]["type"], "PathPrefix")
+                targets[match["path"]["value"]] = path["replaceFullPath"]
+        self.assertEqual(targets["/InfoScreen/Records"], "/d/rekorder/b")
+        self.assertEqual(targets["/InfoScreen/LapTimes/sola-arena/200m"], "/d/200/b")
+        self.assertEqual(targets["/InfoScreen/Laptimes/sola-arena/Runde"], "/d/runde/b")
+        self.assertEqual(targets["/infoscreen/laptimes/sola-arena/200m"], "/d/200/b")
+        # v1 also took the track id in place of its slug.
+        self.assertEqual(targets["/InfoScreen/LapTimes/1/200m"], "/d/200/b")
+        self.assertEqual(targets["/infoscreen/laptimes/1/Runde"], "/d/runde/b")
+
+    def test_production_realm_redirects_and_audience(self):
+        realm = next(
+            resource for resource in self.workloads["keycloak-realm"]
+            if resource["kind"] == "KeycloakRealmImport"
+        )["spec"]["realm"]
+        webui = next(client for client in realm["clients"] if client["clientId"] == "velotime.webui")
+        origin = f"https://{self.WEBUI_HOST}"
+        main = "https://veloti.me"
+        self.assertEqual(webui["rootUrl"], main)
+        skating = "https://skati.me"
+        self.assertEqual(
+            webui["redirectUris"], [
+                f"{main}/signin-oidc", f"{main}/signout-callback-oidc",
+                f"{origin}/signin-oidc", f"{origin}/signout-callback-oidc",
+                f"{skating}/signin-oidc", f"{skating}/signout-callback-oidc",
+            ],
+        )
+        self.assertEqual(webui["webOrigins"], [main, origin, skating])
+        mapper = realm["clientScopes"][0]["protocolMappers"][0]
+        self.assertEqual(mapper["config"]["included.custom.audience"], origin)
+
+    def test_production_keycloak_runs_two_instances_with_sampled_tracing(self):
+        keycloak = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "Keycloak"
+        )
+        self.assertEqual(keycloak["spec"]["instances"], 2)
+        self.assertEqual(keycloak["spec"]["hostname"]["hostname"], f"https://{self.AUTH_HOST}")
+        self.assertEqual(keycloak["spec"]["tracing"]["samplerRatio"], 0.1)
+        self.assertIn(
+            {"name": "metrics-enabled", "value": "true"}, keycloak["spec"]["additionalOptions"],
+        )
+
+    def test_production_http_services_run_two_replicas_at_chart_cpu(self):
+        values = self.release("velotime")["spec"]["values"]
+        for name in self.HTTP_SERVICES:
+            with self.subTest(service=name):
+                self.assertEqual(values[name]["replicaCount"], 2)
+                self.assertNotIn("cpu", values[name].get("resources", {}).get("requests", {}))
+        expected_replay = {
+            "module-timing-processor": {"autoscaling": {"enabled": True, "maxReplicas": 3}},
+            "module-statistics-processor": {
+                "autoscaling": {"enabled": True, "maxReplicas": 3},
+                "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"memory": "512Mi"}},
+            },
+        }
+        for processor, replay in expected_replay.items():
+            with self.subTest(processor=processor):
+                self.assertNotIn("replicaCount", values[processor])
+                self.assertNotIn("messaging", values[processor])
+                self.assertEqual(values[processor]["replay"], replay)
+
+    def test_production_services_set_measured_memory(self):
+        # Requests near measured use and limits about twice that (2026-12-08), instead of the chart's 256Mi/1Gi.
+        values = self.release("velotime")["spec"]["values"]
+        expected = {
+            "module-access-api": ("192Mi", "512Mi"),
+            "module-export-api": ("192Mi", "512Mi"),
+            "module-notifications-api": ("192Mi", "512Mi"),
+            "module-profiles-api": ("192Mi", "512Mi"),
+            "module-displays-api": ("320Mi", "768Mi"),
+            "module-facilities-api": ("320Mi", "768Mi"),
+            "module-statistics-api": ("512Mi", "1Gi"),
+            "module-timing-api": ("320Mi", "768Mi"),
+            "module-timing-processor": ("256Mi", "512Mi"),
+            "module-statistics-processor": ("384Mi", "768Mi"),
+            "webui": ("384Mi", "1Gi"),
+        }
+        for name, (request, limit) in expected.items():
+            with self.subTest(service=name):
+                resources = values[name]["resources"]
+                self.assertEqual(resources["requests"]["memory"], request)
+                self.assertEqual(resources["limits"]["memory"], limit)
+
+    def test_production_platform_memory_requests(self):
+        keycloak = next(
+            resource for resource in self.workloads["keycloak"] if resource["kind"] == "Keycloak"
+        )
+        self.assertEqual(keycloak["spec"]["resources"]["requests"]["memory"], "640Mi")
+        self.assertEqual(keycloak["spec"]["resources"]["limits"]["memory"], "1Gi")
+        (patch,) = self.components["keycloak-operator"][1]["spec"]["patches"]
+        self.assertIn("memory: 320Mi", patch["patch"])
+        self.assertIn("cpu: 20m", patch["patch"])
+        metrics_server = next(
+            resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(metrics_server["spec"]["values"]["resources"]["requests"]["memory"], "64Mi")
+        for collector in self.node_resources + self.cluster_resources:
+            if collector["kind"] != "OpenTelemetryCollector":
+                continue
+            with self.subTest(collector=collector["metadata"]["name"]):
+                self.assertEqual(collector["spec"]["resources"]["requests"]["memory"], "64Mi")
+                self.assertEqual(collector["spec"]["resources"]["limits"]["memory"], "256Mi")
+                self.assertEqual(
+                    collector["spec"]["config"]["processors"]["memory_limiter"]["limit_mib"], 192,
+                )
+
+    def test_production_release_has_no_seed_data_or_topology_override(self):
+        release = self.release("velotime")
+        values = release["spec"]["values"]
+        self.assertEqual(release["spec"]["timeout"], "30m")
+        self.assertEqual(release["spec"]["upgrade"]["remediation"]["retries"], 3)
+        self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertNotIn("velotime-bootstrap-secrets", self.components)
+        self.assertNotIn(
+            {"name": "velotime-bootstrap-secrets"}, self.components["velotime"][1]["spec"]["dependsOn"],
+        )
+        # The chart's topology from the pinned tag; agents provision their own control subscriptions.
+        self.assertNotIn("topics", values.get("messageBusTopology", {}))
+        self.assertEqual(values["valkey"]["replicaCount"], 0)
+        migration = self.release("velotime-migration")["spec"]["values"]
+        self.assertNotIn("velotime-agent-legacy", migration)
+        self.assertEqual(migration["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+
+    def test_production_serves_the_metrics_api(self):
+        self.assertEqual(self.components["metrics-server"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["metrics-server"][1]["spec"])
+        release = next(
+            resource for resource in self.workloads["metrics-server"] if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(release["spec"]["targetNamespace"], "kube-system")
+        # UpCloud kubelet serving certificates have no IP SANs.
+        self.assertIn("--kubelet-insecure-tls", release["spec"]["values"]["args"])
+        # Highly available: two replicas on different nodes, one kept through drains.
+        values = release["spec"]["values"]
+        self.assertEqual(values["replicas"], 2)
+        self.assertEqual(values["podDisruptionBudget"], {"enabled": True, "minAvailable": 1})
+        (term,) = values["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        self.assertEqual(term["topologyKey"], "kubernetes.io/hostname")
+        self.assertEqual(
+            term["labelSelector"]["matchLabels"],
+            {"app.kubernetes.io/name": "metrics-server", "app.kubernetes.io/instance": "metrics-server"},
+        )
+
+    def test_production_default_node_group_is_fixed(self):
+        cluster = (ROOT / "terraform/cluster/main.tf").read_text()
+        default = cluster[cluster.index('resource "upcloud_kubernetes_node_group" "group"'):
+                          cluster.index('resource "upcloud_kubernetes_node_group" "replay"')]
+        # Nothing autoscales the worker groups (owner, 2026-12-10): Terraform owns their size.
+        self.assertIn("for_each = var.node_groups", default)
+        self.assertIn("name = each.key", default)
+        self.assertNotIn("ignore_changes", default)
+        tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        self.assertRegex(tfvars, r'main\s*=\s*\{ plan = "STARTER-2xCPU-8GB", count = 3 \}')
+        for name, resource in self.gates.items():
+            with self.subTest(gate=name):
+                self.assertNotIn("cluster-autoscaler", name)
+        self.assertFalse((ROOT / self.CLUSTER / "cluster-autoscaler").exists())
+
+    def test_production_replay_node_group_is_tainted_and_sized_from_zero(self):
+        cluster = (ROOT / "terraform/cluster/main.tf").read_text()
+        replay = cluster[cluster.index('resource "upcloud_kubernetes_node_group" "replay"'):]
+        replay = replay[:replay.index("\n}\n")]
+        self.assertIn('name    = "replay"', replay)
+        self.assertIn("count = var.replay_node_group ? 1 : 0", replay)
+        self.assertIn("node_count = 0", replay)
+        # The sizer owns the size after creation.
+        self.assertRegex(replay, r"ignore_changes\s*=\s*\[node_count\]")
+        # A new plan replaces the (stateless, usually empty) group instead of failing an in-place update.
+        self.assertRegex(replay, r"replace_triggered_by\s*=\s*\[terraform_data.replay_node_plan\]")
+        self.assertRegex(
+            (ROOT / "terraform/environments/production.tfvars").read_text(),
+            r'(?m)^cluster_replay_node_plan\s*=\s*"STARTER-4xCPU-8GB"$',
+        )
+        self.assertIn('"velotime.app/node-pool" = "replay"', replay)
+        self.assertRegex(replay, r'taint \{\s*effect = "NoSchedule"\s*key    = "velotime.app/node-pool"\s*value  = "replay"')
+        tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        self.assertRegex(tfvars, r"(?m)^cluster_replay_node_group\s*=\s*true$")
+        self.assertNotIn("cluster_replay_node_group", (ROOT / "terraform/environments/development.tfvars").read_text())
+
+    def test_production_replay_node_sizer(self):
+        gate = self.gates["replay-nodes"]["spec"]
+        # Standalone: a missing token must not hold back a layer, and nothing depends on it.
+        self.assertEqual(gate["dependsOn"], [{"name": "infrastructure"}])
+        self.assertTrue(gate["prune"])
+        self.assertNotIn("replay-nodes", self.components)
+        for name, resource in self.gates.items():
+            with self.subTest(dependant=name):
+                self.assertNotIn({"name": "replay-nodes"}, resource["spec"].get("dependsOn", []))
+        resources = {(resource["kind"], resource["metadata"]["name"]): resource
+                     for resource in self.standalone_resources["replay-nodes"]}
+        cronjob = resources[("CronJob", "replay-node-sizer")]
+        self.assertEqual(cronjob["metadata"]["namespace"], "kube-system")
+        self.assertEqual(cronjob["spec"]["concurrencyPolicy"], "Forbid")
+        pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "replay-node-sizer")
+        (container,) = pod["containers"]
+        env = {item["name"]: item for item in container["env"]}
+        self.assertEqual(env["NODE_GROUP"]["value"], "replay")
+        self.assertEqual(env["MAX_NODES"]["value"], "2")
+        self.assertEqual(env["UPCLOUD_CLUSTER_ID"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-replay-node-sizer", "key": "cluster-id"})
+        self.assertEqual(env["UPCLOUD_TOKEN"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-replay-node-sizer", "key": "token"})
+        script = resources[("ConfigMap", "replay-node-sizer-script")]
+        self.assertEqual(script["metadata"]["namespace"], "kube-system")
+        self.assertIn("size-replay-nodes.sh", script["data"])
+        (volume,) = [v for v in pod["volumes"] if "configMap" in v]
+        self.assertEqual(volume["configMap"]["name"], "replay-node-sizer-script")
+        secret = resources[("ExternalSecret", "upcloud-replay-node-sizer")]
+        self.assertEqual(secret["metadata"]["namespace"], "kube-system")
+        self.assertEqual(
+            {item["secretKey"]: item["remoteRef"]["key"] for item in secret["spec"]["data"]},
+            {"cluster-id": "upcloud-cluster-id", "token": "upcloud-autoscaler-token"},
+        )
+        pods_role = resources[("Role", "replay-node-sizer-pods")]
+        self.assertEqual(pods_role["metadata"]["namespace"], "velotime")
+
+    def test_production_replay_lanes_run_on_replay_nodes(self):
+        (renderer,) = self.release("velotime")["spec"]["postRenderers"]
+        (patch,) = renderer["kustomize"]["patches"]
+        self.assertEqual(patch["target"], {
+            "kind": "Deployment", "name": "velotime-module-(timing|statistics)-processor-replay",
+        })
+        ops = {op["path"]: op["value"] for op in yaml.safe_load(patch["patch"])}
+        selector = {"velotime.app/node-pool": "replay"}
+        # The label is what the sizer counts; the selector and toleration put the pods on the tainted group.
+        self.assertEqual(ops["/spec/template/metadata/labels/velotime.app~1node-pool"], "replay")
+        self.assertEqual(ops["/spec/template/spec/nodeSelector"], selector)
+        self.assertEqual(ops["/spec/template/spec/tolerations"], [
+            {"key": "velotime.app/node-pool", "operator": "Equal", "value": "replay", "effect": "NoSchedule"},
+        ])
+        sizer = next(resource for resource in self.standalone_resources["replay-nodes"]
+                     if resource["kind"] == "CronJob")
+        self.assertIn('SELECTOR="${SELECTOR:-velotime.app/node-pool=replay}"',
+                      (ROOT / self.CLUSTER / "replay-nodes/size-replay-nodes.sh").read_text())
+        self.assertEqual(sizer["metadata"]["name"], "replay-node-sizer")
+        # Node metrics also cover the replay nodes.
+        (collector,) = [r for r in self.node_resources if r["kind"] == "OpenTelemetryCollector"]
+        self.assertIn({"key": "velotime.app/node-pool", "operator": "Equal", "value": "replay",
+                       "effect": "NoSchedule"}, collector["spec"]["tolerations"])
+
+    def test_production_keda_runs_untrimmed(self):
+        self.assertEqual(self.components["keda"][0], "infrastructure")
+        self.assertNotIn("patches", self.components["keda"][1]["spec"])
+        # Infrastructure reconciles before the velotime namespace exists, so KEDA must not depend on it.
+        self.assertNotIn("watchNamespace", self.release("keda")["spec"]["values"])
 
 
 if __name__ == "__main__":

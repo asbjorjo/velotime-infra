@@ -1,0 +1,15 @@
+# Development installs the chart from VeloTimer's develop branch (velotime-namespace/gitrepository.yaml), not the
+# published chart the base pins.
+- op: remove
+  path: /spec/chartRef
+- op: add
+  path: /spec/chart
+  value:
+    spec:
+      chart: ./charts/velotime-migration
+      sourceRef:
+        kind: GitRepository
+        name: velotime
+        namespace: flux-system
+      interval: 1h
+      reconcileStrategy: Revision

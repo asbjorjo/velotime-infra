@@ -9,13 +9,17 @@ resource "upcloud_managed_database_postgresql" "instance" {
   title                  = "Instance database"
   termination_protection = var.termination_protection
 
+  maintenance_window_dow  = var.maintenance_window_dow
+  maintenance_window_time = var.maintenance_window_time
+
   labels = {
     managedBy = "terraform"
     project   = var.basename
   }
 
   properties {
-    version = "18"
+    version                  = "18"
+    public_access_prometheus = false
   }
 
   network {
@@ -89,3 +93,24 @@ resource "upcloud_managed_database_logical_database" "keycloak_db" {
 #     upcloud_managed_database_user.keycloak,
 #   ]
 # }
+
+# PgBouncer pools (transaction mode). The VeloTime services connect through velotimedb-pool; schema migrations,
+# grants and seed jobs keep the direct port. Pool sizes count server connections: together they must stay within the
+# plan's max_connections minus 3, or the API refuses them (409).
+resource "upcloud_managed_database_connection_pool" "velotime" {
+  service  = upcloud_managed_database_postgresql.instance.id
+  name     = "velotimedb-pool"
+  database = upcloud_managed_database_logical_database.velotime_db.name
+  username = upcloud_managed_database_user.velotime.username
+  mode     = "transaction"
+  size     = var.velotime_pool_size
+}
+
+resource "upcloud_managed_database_connection_pool" "keycloak" {
+  service  = upcloud_managed_database_postgresql.instance.id
+  name     = "keycloak-pool"
+  database = upcloud_managed_database_logical_database.keycloak_db.name
+  username = upcloud_managed_database_user.keycloak.username
+  mode     = "transaction"
+  size     = var.keycloak_pool_size
+}

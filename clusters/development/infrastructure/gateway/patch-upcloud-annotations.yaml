@@ -6,12 +6,21 @@ metadata:
 spec:
   infrastructure:
     annotations:
-      # Frontend names must match the listener names above; UpCloud CCM reads this to configure the LB.
+      # Frontend and backend names must match the listener names above; UpCloud CCM reads this to configure the LB.
+      # Backends: with externalTrafficPolicy Local (cilium helmrelease-patch.yaml) the CCM fills in an HTTP health
+      # check against the Service's healthCheckNodePort, as long as health_check_type and health_check_url stay unset.
+      # A node leaves rotation after 2 failed checks 3 s apart and returns after 2 good ones. Setting properties
+      # replaces the CCM defaults, so timeout_server and timeout_tunnel repeat them (tunnel keeps WebSockets and SSE
+      # open for an hour).
       service.beta.kubernetes.io/upcloud-load-balancer-config: |
         {
           "plan": "essentials",
           "frontends": [
             {"name": "port-80", "mode": "tcp", "port": 80},
             {"name": "port-443", "mode": "tcp", "port": 443}
+          ],
+          "backends": [
+            {"name": "port-80", "properties": {"timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}},
+            {"name": "port-443", "properties": {"timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}}
           ]
         }

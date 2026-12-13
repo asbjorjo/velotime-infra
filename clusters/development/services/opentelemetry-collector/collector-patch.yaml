@@ -17,12 +17,27 @@ spec:
                     - keycloak-discovery.keycloak.svc.cluster.local
                   type: A
                   port: 9000
+    # Development and production share a destination; deployment.environment.name keeps them apart.
+    processors:
+      resource/environment:
+        attributes:
+          - key: deployment.environment.name
+            value: development
+            action: upsert
     exporters:
       otlp:
         endpoint: monitor.ajjg.no:4317
     service:
       pipelines:
+        logs:
+          processors:
+            - resource/environment
         metrics:
           receivers:
             - otlp
             - prometheus
+          processors:
+            - resource/environment
+        traces:
+          processors:
+            - resource/environment

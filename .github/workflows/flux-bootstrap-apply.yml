@@ -37,6 +37,7 @@ jobs:
         uses: opentofu/setup-opentofu@v2
         with:
           tofu_version: "1.12.5"
+          tofu_wrapper: false
 
       - name: Setup UpCloud CLI
         run: |
@@ -91,9 +92,43 @@ jobs:
         id: validate
         run: tofu -chdir=flux-bootstrap validate -no-color
 
-      - name: OpenTofu Apply
+      # Plan and apply share this job: the runner IP is only allowed on the
+      # control plane while it runs. The apply uses exactly the saved plan.
+      - name: OpenTofu Plan
+        id: plan
+        run: |
+          set +e
+          tofu -chdir=flux-bootstrap plan -no-color -input=false -detailed-exitcode \
+            -out=tfplan -var-file=environments/${{ inputs.environment }}.tfvars
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+
+      - name: Show Plan in Summary
+        run: |
+          tofu -chdir=flux-bootstrap show -no-color tfplan > plan.txt
+          {
+            echo "## Flux bootstrap plan: ${{ inputs.environment }}"
+            echo
+            grep -E '^Plan:' plan.txt || echo "No changes."
+            echo
+            echo "<details><summary>Full plan</summary>"
+            echo
+            echo '```'
+            head -c 900000 plan.txt
+            echo
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: OpenTofu Apply Saved Plan
         id: apply
-        run: tofu -chdir=flux-bootstrap apply -auto-approve -input=false -var-file=environments/${{ inputs.environment }}.tfvars
+        if: steps.plan.outputs.has_changes == 'true'
+        run: tofu -chdir=flux-bootstrap apply -input=false tfplan
 
       - name: Remove Runner IP from Cluster Admin IP Filter
         if: always()

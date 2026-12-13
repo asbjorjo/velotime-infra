@@ -8,5 +8,6 @@ spec:
     txtOwnerId: development
     domainFilters:
       - veloti.me
+      - skati.me
     extraArgs:
       azure-resource-group: velotime-rg-noe

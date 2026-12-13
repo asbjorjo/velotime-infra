@@ -9,3 +9,12 @@ spec:
   propagators:
     - tracecontext
     - baggage
+  dotnet:
+    env:
+      # The injected .NET auto-instrumentation owns the tracer and meter providers, so the AddSource/AddMeter calls in
+      # the VeloTime services never take effect: only its built-in sources were exported. Register every VeloTime
+      # ActivitySource and Meter (VeloTime.Module.*, VeloTime.Messaging) by prefix.
+      - name: OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES
+        value: VeloTime.*
+      - name: OTEL_DOTNET_AUTO_METRICS_ADDITIONAL_SOURCES
+        value: VeloTime.*
