@@ -912,8 +912,8 @@ database credentials (through the PgBouncer pool; its migration uses `velotime-m
 The redirect URI is `https://development.veloti.me/export/strava/callback` in development and
 `https://production.veloti.me/export/strava/callback` in production (HelmRelease patches; move it to `veloti.me`
 at the v1 cut-over). Production runs two replicas: the upload queue and Strava's rate-limit pause live in the
-`export` schema. Production has no Strava sign-in yet, so its vault needs the two `keycloak-strava-*` secrets by
-hand. Missing vault values keep the ExternalSecret from becoming Ready and block the `velotime-secrets`
+`export` schema. Production's Strava sign-in is set up by hand in Keycloak (no social-login CronJob there), so check
+that its vault holds the two `keycloak-strava-*` secrets. Missing vault values keep the ExternalSecret from becoming Ready and block the `velotime-secrets`
 Kustomization and the release, so create them (and apply `terraform/keyvault`) before rollout.
 
 After the first rollout, create Strava's push subscription once, so deauthorizations and deleted activities reach
