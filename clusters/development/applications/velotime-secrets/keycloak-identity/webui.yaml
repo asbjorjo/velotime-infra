@@ -1,0 +1,10 @@
+# The WebUI's user directory client (velotime.webui.directory) authenticates with the pod's service account token
+# (VeloTimer docs/azure-workload-identity-plan.md, "Keycloak service clients"), so this Secret drops its client secret.
+# The test op fails the build if the base list moves, instead of removing the wrong entry.
+- op: test
+  path: /spec/data/4/secretKey
+  value: USER_DIRECTORY_CLIENT_SECRET
+- op: remove
+  path: /spec/data/4
+- op: remove
+  path: /spec/target/template/data/USER_DIRECTORY_CLIENT_SECRET
