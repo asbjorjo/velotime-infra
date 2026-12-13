@@ -1,5 +1,5 @@
-# Keycloak-brokered Azure identity prototype (VeloTimer docs/azure-workload-identity-plan.md): the Statistics
-# processor's ServiceAccount authenticates velotime.azure.statistics-processor, whose tokens the managed identity from
+# Keycloak-brokered Azure identities (VeloTimer docs/azure-workload-identity-plan.md): each Service Bus host's
+# ServiceAccount authenticates its own velotime.azure.<host> client, whose tokens the matching managed identity from
 # terraform/identity (development.tfvars azure_federated_identities) trusts.
 apiVersion: batch/v1
 kind: CronJob
@@ -15,4 +15,11 @@ spec:
             - name: reconcile
               env:
                 - name: AZURE_FEDERATED_CLIENTS
-                  value: '[{"clientId": "velotime.azure.statistics-processor", "serviceAccount": "velotime:velotime-module-statistics-processor"}]'
+                  value: >-
+                    [
+                    {"clientId": "velotime.azure.statistics-processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
+                    {"clientId": "velotime.azure.timing-processor", "serviceAccount": "velotime:velotime-module-timing-processor"},
+                    {"clientId": "velotime.azure.timing-api", "serviceAccount": "velotime:velotime-module-timing-api"},
+                    {"clientId": "velotime.azure.facilities-api", "serviceAccount": "velotime:velotime-module-facilities-api"},
+                    {"clientId": "velotime.azure.messagebus-topology", "serviceAccount": "velotime:velotime-messagebus-topology"}
+                    ]

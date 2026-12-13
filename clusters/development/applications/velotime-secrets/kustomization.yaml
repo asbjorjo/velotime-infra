@@ -8,3 +8,19 @@ patches:
     target:
       kind: ExternalSecret
       name: module-statistics-processor
+  - path: timing-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-processor
+  - path: timing-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-api
+  - path: facilities-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-facilities-api
+  - path: messagebus-topology-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: velotime-messagebus-management
