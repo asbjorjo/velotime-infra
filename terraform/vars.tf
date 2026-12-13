@@ -202,3 +202,18 @@ variable "velotime_apex_ipv4" {
   description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. Update when UpCloud changes the gateway load balancer's IP."
   type        = list(string)
 }
+
+variable "azure_federation_issuer" {
+  default     = "https://auth.invalid/realms/velotime"
+  description = "Keycloak realm issuer that azure_federated_identities trust (exactly the tokens' iss, no trailing slash)."
+  type        = string
+}
+
+variable "azure_federated_identities" {
+  default     = {}
+  description = "Keycloak-brokered managed identities by key (VeloTimer docs/azure-workload-identity-plan.md): subject is the Keycloak client ID, servicebus_roles the data roles on the namespace."
+  type = map(object({
+    subject          = string
+    servicebus_roles = list(string)
+  }))
+}

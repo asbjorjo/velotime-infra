@@ -21,3 +21,13 @@ database_velotime_pool_size = 17
 cluster_node_groups = {
   main = { plan = "STARTER-4xCPU-8GB", count = 1 }
 }
+
+# Keycloak-brokered Azure identity prototype (VeloTimer docs/azure-workload-identity-plan.md): the Statistics processor
+# reaches Service Bus without the SAS connection string. The Keycloak client comes from keycloak-admin-bootstrap.
+azure_federation_issuer = "https://auth.development.veloti.me/realms/velotime"
+azure_federated_identities = {
+  statistics-processor = {
+    subject          = "velotime.azure.statistics-processor"
+    servicebus_roles = ["Azure Service Bus Data Receiver", "Azure Service Bus Data Sender"]
+  }
+}
