@@ -8,7 +8,3 @@ spec:
     global:
       # No image tag: the chart from ocirepository.yaml names its own release's images.
       oidcAuthority: https://auth.veloti.me/
-    # The v1 migration agent stays off until the cut-over from v1 (docs/legacy-statistics-migration-plan.md):
-    # enable it here then, and set its cut-over on velotimer-v1's Configuration tab in Admin.
-    velotime-agent-legacy:
-      enabled: false

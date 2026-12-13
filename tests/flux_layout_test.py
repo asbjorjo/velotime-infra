@@ -1611,7 +1611,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertNotIn("topics", values.get("messageBusTopology", {}))
         self.assertEqual(values["valkey"]["replicaCount"], 0)
         migration = self.release("velotime-migration")["spec"]["values"]
-        self.assertFalse(migration["velotime-agent-legacy"]["enabled"])
+        self.assertNotIn("velotime-agent-legacy", migration)
         self.assertEqual(migration["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
 
     def test_production_serves_the_metrics_api(self):

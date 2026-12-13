@@ -340,8 +340,8 @@ The VeloTime services' `ConnectionStrings__velotimedb` points at the pool (pool 
 `No Reset On Close=true`, at most 50 client connections per pod: PgBouncer queues them onto the pool's server
 connections), and Keycloak uses `keycloak-pool` with `prepareThreshold=0`, since named server-side
 prepared statements don't survive transaction pooling. Direct connections stay for the schema migration hooks
-(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs, bootstrap,
-users-migration and the legacy agent. Code on the pool must keep session state inside a transaction: only
+(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs, bootstrap
+and users-migration. Code on the pool must keep session state inside a transaction: only
 `pg_advisory_xact_lock`, no session advisory locks, `LISTEN`, temp tables or session `SET`.
 
 Deployments read their Secrets at start, so a changed Secret only takes effect after a restart. That restart is
@@ -592,7 +592,7 @@ clusters, plus production-only checks. The differences:
   sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
   `velotime-bootstrap-secrets` Kustomization. No topology override: production uses the chart topology from the
   pinned tag, and agents provision their own control subscriptions. The HelmRelease timeout is 30 minutes for the
-  migration hooks. The v1 legacy agent stays off until the cut-over, when it is enabled with `cutoverUtc`.
+  migration hooks.
 - **v1 info screen redirects.** `applications/velotime/legacy-info-screen-redirects.yaml` sends the v1 screen URLs
   to the Displays basic (no-JS) screens with a 302: `/InfoScreen/Records/...` to `/d/rekorder/b`, and
   `/InfoScreen/LapTimes/sola-arena/200m` and `.../Runde` (also with track id `1` in place of `sola-arena`) to `/d/200/b` and `/d/runde/b`. Gateway
