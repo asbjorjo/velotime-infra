@@ -326,6 +326,35 @@ The export is **plaintext**. The script refuses output paths inside this reposit
 file with mode 600; store it encrypted and delete it afterwards. `--list-managed` prints the
 Terraform-managed names without Azure access, and `tests/keyvault_export_test.py` checks the parser.
 
+#### Archiving the legacy v1 databases
+
+Before VeloTimer v1 is decommissioned, `scripts/dump-legacy-databases.sh` dumps the two databases
+`Users.Migration` read, using the same `velotimerdb` and `velotimeridentitydb` connection strings:
+
+- `velotimer` (v1 PostgreSQL, passings in `velotimer.passing`): `pg_dump --format=custom`, one
+  consistent snapshot, verified with `pg_restore --list` (the `.toc` file next to the dump).
+- `identity` (v1 ASP.NET Identity on Azure SQL Database): Azure SQL has no `BACKUP TO DISK`, so it is
+  exported with SqlPackage to a `.bacpac`. An export is not transactionally consistent: run it with
+  v1 stopped, or export a copy made with `az sql db copy`. The server firewall must allow your IP.
+
+```sh
+az login
+scripts/dump-legacy-databases.sh --from-keyvault production -o ~/velotimer-v1-archive
+# or with connection strings in the environment (ADO.NET form, read without echo):
+read -rs VELOTIMERDB && export VELOTIMERDB
+read -rs VELOTIMERIDENTITYDB && export VELOTIMERIDENTITYDB
+scripts/dump-legacy-databases.sh -o ~/velotimer-v1-archive velotimer identity
+```
+
+`--dry-run` parses the connection strings and prints the targets without passwords. Without a local
+`pg_dump` (or with one older than the server) or `sqlpackage`, the script runs them in `postgres:18`
+and `mcr.microsoft.com/dotnet/sdk:10.0` containers, streaming through stdout so the devcontainer's
+host Docker socket works. Files get mode 600 in a mode 700 directory outside the repository, with a
+`SHA256SUMS`. The dumps hold personal data and password hashes: store them encrypted.
+Restore with `pg_restore --no-owner -d <db> velotimer-*.dump` and
+`sqlpackage /Action:Import /SourceFile:identity-*.bacpac /TargetConnectionString:...`.
+`tests/legacy_dump_test.py` checks the connection string parsing.
+
 #### PostgreSQL connection pools (PgBouncer)
 
 `terraform/database` creates two transaction-mode PgBouncer pools on the managed PostgreSQL service:
