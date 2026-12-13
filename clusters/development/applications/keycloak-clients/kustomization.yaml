@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../applications/keycloak-clients
+patches:
+  - path: federated-auth-patch.yaml
+    target:
+      kind: KeycloakOIDCClient
+      name: velotime.statistics.processor
+  - path: federated-auth-patch.yaml
+    target:
+      kind: KeycloakOIDCClient
+      name: velotime.webui.directory

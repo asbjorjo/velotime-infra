@@ -483,6 +483,12 @@ agent tokens with. Development's Secrets no longer carry `ConnectionStrings__Mes
 `ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`);
 production still uses them.
 
+The same Keycloak mechanism replaces client secrets for calls to our own APIs: a service client's
+`KeycloakOIDCClient` sets `auth.method: federated-jwt`, the `keycloak-app-clients` CronJob binds it to the pod's
+ServiceAccount (`VELOTIME_SERVICE_CLIENT_ACCOUNTS`), and the VeloTime chart's `keycloakIdentity.enabled` makes the app
+send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the deprecated "Full scope allowed" with explicit
+realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`); development runs both.
+
 Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
 Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:

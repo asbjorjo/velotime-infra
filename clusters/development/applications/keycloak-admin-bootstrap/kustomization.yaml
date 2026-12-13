@@ -4,3 +4,4 @@ resources:
   - ../../../../applications/keycloak-admin-bootstrap
 patches:
   - path: azure-federation-patch.yaml
+  - path: service-clients-patch.yaml

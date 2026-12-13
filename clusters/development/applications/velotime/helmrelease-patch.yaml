@@ -106,6 +106,9 @@ spec:
       # Service Bus through the Keycloak-brokered managed identity instead of the SAS connection string (VeloTimer
       # docs/azure-workload-identity-plan.md). Client and tenant IDs come from the Secret (velotime-secrets patch).
       # Needs a VeloTime chart with azureIdentity; older charts ignore it.
+      # Its Keycloak client (velotime.statistics.processor) takes the pod's service account token instead of the secret.
+      keycloakIdentity:
+        enabled: true
       azureIdentity:
         enabled: true
         keycloakClientId: velotime.azure.statistics-processor
@@ -132,6 +135,10 @@ spec:
         requests:
           cpu: 5m
     webui:
+      # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
+      # Needs a VeloTime chart with keycloakIdentity; older charts ignore it.
+      keycloakIdentity:
+        enabled: true
       # Development keeps the ASP.NET Core Development environment (access token debug page, developer exception
       # page). The chart defaults to Production from VeloTimer 2.5.0; older charts hardcode Development.
       environment: Development

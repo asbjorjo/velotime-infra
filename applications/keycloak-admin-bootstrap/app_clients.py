@@ -4,6 +4,7 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 
 from bootstrap import APIError, KeycloakAPI, REALM, authenticate, credentials
+import service_clients
 
 
 # Third-party apps sign riders in with Authorization Code and PKCE (VeloTimer docs/live-rider-feed-plan.md phase 4,
@@ -34,7 +35,7 @@ def redirect_uris(value):
     return list(dict.fromkeys([*DEFAULT_REDIRECT_URIS, *extra]))
 
 
-def desired(uris):
+def desired(uris, full_scope=True):
     return {
         "clientId": CLIENT_ID,
         "name": "VeloTime apps",
@@ -49,7 +50,8 @@ def desired(uris):
         "directAccessGrantsEnabled": False,
         "serviceAccountsEnabled": False,
         "frontchannelLogout": True,
-        "fullScopeAllowed": True,
+        # Off with CLIENT_ROLE_SCOPES=mapped: service_clients maps the roles its tokens need instead.
+        "fullScopeAllowed": full_scope,
         "redirectUris": uris,
         "webOrigins": [],
         "attributes": {
@@ -99,7 +101,7 @@ def ensure_scopes(api, token, client_id, scopes):
                 api.request("PUT", f"{CLIENTS_PATH}/{client_id}/{kind}/{scopes[name]}", token)
 
 
-def reconcile(api, operator, uris):
+def reconcile(api, operator, uris, mode="full", accounts=()):
     token = authenticate(api, operator)
     if token is None:
         raise RuntimeError("Permanent operator authentication failed")
@@ -108,7 +110,7 @@ def reconcile(api, operator, uris):
     if existing is not None and existing.get("protocol", "openid-connect") != "openid-connect":
         raise RuntimeError("The apps client ID belongs to a non-OIDC client")
     payload = dict(existing or {})
-    wanted = desired(uris)
+    wanted = desired(uris, full_scope=mode == "full")
     payload.update({key: value for key, value in wanted.items() if key != "attributes"})
     payload["attributes"] = {**payload.get("attributes", {}), **wanted["attributes"]}
     if existing is None:
@@ -130,12 +132,19 @@ def reconcile(api, operator, uris):
     mismatched += [key for key, value in wanted["attributes"].items() if actual.get("attributes", {}).get(key) != value]
     if mismatched:
         raise RuntimeError("Apps client verification failed")
-    return ensure_service_clients_full_scope(api, token)
+    if mode == "mapped":
+        pending = service_clients.ensure_role_scopes(api, token)
+    else:
+        pending = ensure_service_clients_full_scope(api, token)
+    pending += [client for client in service_clients.ensure_service_accounts(api, token, accounts) if client not in pending]
+    return pending
 
 
 def main():
     try:
-        pending = reconcile(KeycloakAPI(), credentials("/credentials/operator"), redirect_uris(os.environ.get("VELOTIME_APPS_REDIRECT_URIS")))
+        pending = reconcile(KeycloakAPI(), credentials("/credentials/operator"), redirect_uris(os.environ.get("VELOTIME_APPS_REDIRECT_URIS")),
+                            service_clients.scope_mode(os.environ.get("CLIENT_ROLE_SCOPES")),
+                            service_clients.service_accounts(os.environ.get("VELOTIME_SERVICE_CLIENT_ACCOUNTS")))
     except APIError as error:
         print(f"Apps client reconciliation failed (HTTP {error.status}); check operator permissions and realm readiness.", file=sys.stderr)
         return 1

@@ -45,3 +45,11 @@ metadata:
   namespace: flux-system
 spec:
   path: ./clusters/development/applications/keycloak-admin-bootstrap
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: keycloak-clients
+  namespace: flux-system
+spec:
+  path: ./clusters/development/applications/keycloak-clients
