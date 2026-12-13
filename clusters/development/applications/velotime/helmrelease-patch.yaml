@@ -106,9 +106,16 @@ spec:
       # Service Bus through the Keycloak-brokered managed identity instead of the SAS connection string (VeloTimer
       # docs/azure-workload-identity-plan.md). Client and tenant IDs come from the Secret (velotime-secrets patch).
       # Needs a VeloTime chart with azureIdentity; older charts ignore it.
+      # One Keycloak client for both identities (a ServiceAccount binds to one client): API calls ask for the velotime
+      # scope, the Azure exchange for velotime.azure.statistics-processor (same subject as the old Azure client).
+      # Needs a VeloTime chart with keycloakIdentity.scope and azureIdentity.keycloakScope.
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
       azureIdentity:
         enabled: true
-        keycloakClientId: velotime.azure.statistics-processor
+        keycloakClientId: velotime.statistics.processor
+        keycloakScope: velotime.azure.statistics-processor
         serviceBusNamespace: velotime-development.servicebus.windows.net
       # No replay lane in development: the live processor takes replayed passings too (see messageBusTopology).
       replay:

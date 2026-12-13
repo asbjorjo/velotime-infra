@@ -6,4 +6,8 @@ patches:
   - path: federated-auth-patch.yaml
     target:
       kind: KeycloakOIDCClient
+      name: velotime.statistics.processor
+  - path: federated-auth-patch.yaml
+    target:
+      kind: KeycloakOIDCClient
       name: velotime.webui.directory

@@ -15,9 +15,18 @@ from bootstrap import APIError, KeycloakAPI, REALM, authenticate, credentials
 #
 # AZURE_FEDERATED_CLIENTS is a JSON list of {"clientId": ..., "serviceAccount": "<namespace>:<name>"}. The client ID is
 # also the sub of its tokens, which is the federated credential's subject.
+#
+# Keycloak binds a ServiceAccount to one federated-jwt client only, so a pod that also calls VeloTime APIs keeps a
+# single client. AZURE_SHARED_CLIENTS is a JSON list of {"scope": ..., "clientId": ...}: the scope (named like the
+# Azure client it replaces, so the federated credential's subject stays) is an optional client scope with the Azure
+# audience and subject, the client is the pod's API client (bound to the ServiceAccount by the app-clients job). The
+# client keeps only service_account as default scope and gets velotime (API audience and roles) and the Azure scope as
+# optional ones, so the scope a token request asks for decides what the token carries. The old Azure client is removed.
 IDP_ALIAS = "kubernetes"
 IDP_PATH = f"/admin/realms/{REALM}/identity-provider/instances"
 CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
+SCOPES_PATH = f"/admin/realms/{REALM}/client-scopes"
+API_SCOPE = "velotime"
 AZURE_AUDIENCE = "api://AzureADTokenExchange"
 # Kept on every client: it is what makes a client_credentials token at all. Every other scope would add claims or
 # audiences (roles add "account") the Entra exchange does not want.
@@ -42,6 +51,23 @@ def federated_clients(value):
     if len({client_id for client_id, _ in clients}) != len(clients):
         raise ValueError("Federated client IDs must be unique")
     return clients
+
+
+def shared_clients(value):
+    """The (scope, client ID) pairs from AZURE_SHARED_CLIENTS; empty when unset."""
+    entries = json.loads(value) if value and value.strip() else []
+    if not isinstance(entries, list):
+        raise ValueError("AZURE_SHARED_CLIENTS must be a JSON list")
+    pairs = []
+    for entry in entries:
+        scope = entry.get("scope", "") if isinstance(entry, dict) else ""
+        client_id = entry.get("clientId", "") if isinstance(entry, dict) else ""
+        if not scope.strip() or not client_id.strip():
+            raise ValueError("Each shared client needs scope and clientId")
+        pairs.append((scope.strip(), client_id.strip()))
+    if len({scope for scope, _ in pairs}) != len(pairs) or len({client for _, client in pairs}) != len(pairs):
+        raise ValueError("Shared client scopes and client IDs must be unique")
+    return pairs
 
 
 def desired_identity_provider():
@@ -108,8 +134,8 @@ def ensure_identity_provider(api, token):
         api.request("PUT", f"{IDP_PATH}/{IDP_ALIAS}", token, payload={**existing, "enabled": True})
 
 
-def ensure_mappers(api, token, internal_id, client_id):
-    path = f"{CLIENTS_PATH}/{internal_id}/protocol-mappers/models"
+def ensure_mappers(api, token, internal_id, client_id, owner=CLIENTS_PATH):
+    path = f"{owner}/{internal_id}/protocol-mappers/models"
     current = {mapper["name"]: mapper for mapper in api.request("GET", path, token) or []}
     for mapper in desired_mappers(client_id):
         existing = current.get(mapper["name"])
@@ -153,8 +179,66 @@ def ensure_client(api, token, client_id, subject):
         raise RuntimeError("Federated client verification failed")
 
 
-def reconcile(api, operator, clients):
-    if not clients:
+def find_scope(api, token, name):
+    matches = [scope for scope in api.request("GET", SCOPES_PATH, token) or [] if scope.get("name") == name]
+    if len(matches) > 1:
+        raise RuntimeError("Multiple client scopes matched a name")
+    return matches[0] if matches else None
+
+
+def ensure_azure_scope(api, token, name):
+    scope = find_scope(api, token, name)
+    if scope is None:
+        api.request("POST", SCOPES_PATH, token, payload={
+            "name": name, "protocol": "openid-connect",
+            "description": "Azure audience and subject for a pod's Entra client assertion",
+            "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"}})
+        scope = find_scope(api, token, name)
+        if scope is None:
+            raise RuntimeError("An Azure client scope was not created")
+    ensure_mappers(api, token, scope["id"], name, owner=SCOPES_PATH)
+    return scope
+
+
+def ensure_shared_client(api, token, scope_name, client_id):
+    """Returns False while the API client does not exist yet."""
+    retired = find(api, token, scope_name)
+    if retired is not None:
+        # The old per-pod Azure client: bound to the same ServiceAccount, it would make Keycloak's lookup ambiguous.
+        api.request("DELETE", f"{CLIENTS_PATH}/{quote(retired['id'])}", token)
+    azure_scope = ensure_azure_scope(api, token, scope_name)
+    api_scope = find_scope(api, token, API_SCOPE)
+    if api_scope is None:
+        raise RuntimeError("The API client scope is missing")
+    client = find(api, token, client_id)
+    if client is None:
+        return False
+    internal_id = client["id"]
+    base = f"{CLIENTS_PATH}/{quote(internal_id)}"
+    defaults = {scope["name"]: scope for scope in api.request("GET", f"{base}/default-client-scopes", token) or []}
+    for name, scope in defaults.items():
+        if name not in KEPT_DEFAULT_SCOPES:
+            api.request("DELETE", f"{base}/default-client-scopes/{scope['id']}", token)
+    for name in KEPT_DEFAULT_SCOPES:
+        if name not in defaults:
+            kept = find_scope(api, token, name)
+            if kept is None:
+                raise RuntimeError("A kept default client scope is missing")
+            api.request("PUT", f"{base}/default-client-scopes/{kept['id']}", token)
+    optional = {scope["name"] for scope in api.request("GET", f"{base}/optional-client-scopes", token) or []}
+    for scope in (api_scope, azure_scope):
+        if scope["name"] not in optional:
+            api.request("PUT", f"{base}/optional-client-scopes/{scope['id']}", token)
+
+    defaults = {scope["name"] for scope in api.request("GET", f"{base}/default-client-scopes", token) or []}
+    optional = {scope["name"] for scope in api.request("GET", f"{base}/optional-client-scopes", token) or []}
+    if defaults != set(KEPT_DEFAULT_SCOPES) or not {API_SCOPE, scope_name} <= optional:
+        raise RuntimeError("Shared client scope verification failed")
+    return True
+
+
+def reconcile(api, operator, clients, shared=()):
+    if not clients and not shared:
         return 0
     token = authenticate(api, operator)
     if token is None:
@@ -162,18 +246,22 @@ def reconcile(api, operator, clients):
     ensure_identity_provider(api, token)
     for client_id, subject in clients:
         ensure_client(api, token, client_id, subject)
-    return len(clients)
+    pending = [client_id for scope, client_id in shared if not ensure_shared_client(api, token, scope, client_id)]
+    if pending:
+        print(f"Shared clients not created yet: {len(pending)}.")
+    return len(clients) + len(shared) - len(pending)
 
 
 def main():
     try:
         clients = federated_clients(os.environ.get("AZURE_FEDERATED_CLIENTS"))
-        count = reconcile(KeycloakAPI(), credentials("/credentials/operator"), clients)
+        shared = shared_clients(os.environ.get("AZURE_SHARED_CLIENTS"))
+        count = reconcile(KeycloakAPI(), credentials("/credentials/operator"), clients, shared)
     except APIError as error:
         print(f"Azure federation reconciliation failed (HTTP {error.status}); check operator permissions and realm readiness.", file=sys.stderr)
         return 1
     except (URLError, OSError, RuntimeError, ValueError, KeyError, TypeError):
-        print("Azure federation reconciliation failed; check connectivity, credentials, AZURE_FEDERATED_CLIENTS and realm readiness.", file=sys.stderr)
+        print("Azure federation reconciliation failed; check connectivity, credentials, AZURE_FEDERATED_CLIENTS, AZURE_SHARED_CLIENTS and realm readiness.", file=sys.stderr)
         return 1
     print(f"Azure federated clients reconciled: {count}.")
     return 0
