@@ -28,13 +28,30 @@ class LegacyDumpTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         line = result.stdout.splitlines()[0]
-        self.assertIn("host=pg.example.com port=11569 dbname=velotimer user=velo sslmode=verify-full password=set", line)
+        self.assertIn("host=pg.example.com port=11569 dbname=velotimer user=velo sslmode=verify-full sslrootcert=system password=set", line)
         self.assertNotIn("a;b", result.stdout + result.stderr)
 
     def test_npgsql_defaults(self):
         result = dry_run("velotimer", VELOTIMERDB="Server=h;Database=d;Username=u")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("port=5432 dbname=d user=u sslmode=prefer password=unset", result.stdout)
+        self.assertIn("port=5432 dbname=d user=u sslmode=prefer sslrootcert=default password=unset", result.stdout)
+
+    def test_azure_pgbouncer_port_becomes_direct_port(self):
+        conn = "Host=v1.postgres.database.azure.com;Port=6432;Database=d;Username=u;SSL Mode=Require"
+        result = dry_run("velotimer", VELOTIMERDB=conn)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("port=5432 dbname=d", result.stdout)
+        self.assertIn("sslrootcert=default", result.stdout)
+        result = subprocess.run(
+            [str(SCRIPT), "--dry-run", "--pg-port", "6432", "velotimer"],
+            cwd=ROOT, capture_output=True, text=True,
+            env={"PATH": os.environ["PATH"], "VELOTIMERDB": conn},
+        )
+        self.assertIn("port=6432 dbname=d", result.stdout)
+
+    def test_root_certificate_is_kept(self):
+        result = dry_run("velotimer", VELOTIMERDB="Host=h;Database=d;Username=u;SSL Mode=VerifyCA;Root Certificate=/ca.pem")
+        self.assertIn("sslmode=verify-ca sslrootcert=/ca.pem", result.stdout)
 
     def test_uri_is_refused(self):
         result = dry_run("velotimer", VELOTIMERDB="postgres://u:p@h/d")
