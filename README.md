@@ -346,7 +346,10 @@ read -rs VELOTIMERIDENTITYDB && export VELOTIMERIDENTITYDB
 scripts/dump-legacy-databases.sh -o ~/velotimer-v1-archive velotimer identity
 ```
 
-`--dry-run` parses the connection strings and prints the targets without passwords. Without a local
+`--dry-run` parses the connection strings and prints the targets without passwords. Like Npgsql,
+`SSL Mode=VerifyFull`/`VerifyCA` without a `Root Certificate` verifies against the system trust store
+(`sslrootcert=system`, libpq 16 or newer). Azure's built-in PgBouncer port 6432 is swapped for the
+direct port 5432, because `pg_dump` needs a session; `--pg-port` overrides it. Without a local
 `pg_dump` (or with one older than the server) or `sqlpackage`, the script runs them in `postgres:18`
 and `mcr.microsoft.com/dotnet/sdk:10.0` containers, streaming through stdout so the devcontainer's
 host Docker socket works. Files get mode 600 in a mode 700 directory outside the repository, with a

@@ -39,6 +39,10 @@
 #   --docker                 Run pg_dump and sqlpackage in containers even
 #                            when they are installed locally
 #   --pg-image IMAGE         pg_dump image (default postgres:18)
+#   --pg-port PORT           PostgreSQL port override. Default: the
+#                            connection string's, except Azure's built-in
+#                            PgBouncer port 6432, which becomes 5432 (pg_dump
+#                            needs a session, not a transaction-mode pool)
 #   --sqlpackage-image IMAGE SDK image that installs the sqlpackage dotnet
 #                            tool (default mcr.microsoft.com/dotnet/sdk:10.0)
 #   -n, --dry-run            Parse the connection strings and print what would
@@ -71,6 +75,7 @@ VAULT_OVERRIDE=""
 FORCE_DOCKER=false
 DRY_RUN=false
 PG_IMAGE="postgres:18"
+PG_PORT_OVERRIDE=""
 SQLPACKAGE_IMAGE="mcr.microsoft.com/dotnet/sdk:10.0"
 TARGETS=()
 
@@ -86,6 +91,7 @@ while [ $# -gt 0 ]; do
     --vault) VAULT_OVERRIDE="${2:?}"; shift 2 ;;
     --docker) FORCE_DOCKER=true; shift ;;
     --pg-image) PG_IMAGE="${2:?}"; shift 2 ;;
+    --pg-port) PG_PORT_OVERRIDE="${2:?}"; shift 2 ;;
     --sqlpackage-image) SQLPACKAGE_IMAGE="${2:?}"; shift 2 ;;
     -n|--dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage 0 ;;
@@ -186,7 +192,19 @@ postgres_env() {
     verifyfull) PGSSLMODE=verify-full ;;
     *) die "VELOTIMERDB has an unknown SSL Mode '$sslmode'" ;;
   esac
-  if root="$(ado_get "$pairs" "root certificate" rootcertificate)"; then export PGSSLROOTCERT="$root"; fi
+  if root="$(ado_get "$pairs" "root certificate" rootcertificate)"; then
+    export PGSSLROOTCERT="$root"
+  elif [[ "$PGSSLMODE" == verify-* ]]; then
+    # Npgsql verifies against the system trust store; libpq would look for
+    # ~/.postgresql/root.crt. "system" (libpq 16+) matches Npgsql.
+    export PGSSLROOTCERT=system
+  fi
+  if [ -n "$PG_PORT_OVERRIDE" ]; then
+    PGPORT="$PG_PORT_OVERRIDE"
+  elif [ "$PGPORT" = 6432 ] && [[ "$PGHOST" == *.postgres.database.azure.com ]]; then
+    log "velotimer: $PGHOST:6432 is Azure's PgBouncer; connecting to 5432 instead (override with --pg-port)"
+    PGPORT=5432
+  fi
   export PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE
   export PGAPPNAME="velotime-legacy-dump" PGCONNECT_TIMEOUT=15
 }
@@ -214,8 +232,8 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 if [ "$DRY_RUN" = true ]; then
   if wants velotimer; then
-    printf 'velotimer\thost=%s port=%s dbname=%s user=%s sslmode=%s password=%s\n' \
-      "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGSSLMODE" "$([ -n "$PGPASSWORD" ] && echo set || echo unset)"
+    printf 'velotimer\thost=%s port=%s dbname=%s user=%s sslmode=%s sslrootcert=%s (%s)\n' \
+      "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGSSLMODE" "${PGSSLROOTCERT:-default}" "$([ -n "$PGPASSWORD" ] && echo "with password" || echo "no password")"
     printf 'velotimer\tpg_dump --format=custom --compress=6 > %s\n' "${OUTPUT:-DIR}/velotimer-$STAMP.dump"
   fi
   if wants identity; then
@@ -255,6 +273,9 @@ dump_velotimer() {
   if [ "$use_docker" = false ]; then
     if ! have pg_dump || ! have pg_restore; then
       use_docker=true
+    elif [ "${PGSSLROOTCERT:-}" = system ] && [ "$(pg_major "$(pg_dump --version)")" -lt 16 ]; then
+      warn "local pg_dump is older than 16 and cannot use sslrootcert=system; using $PG_IMAGE"
+      use_docker=true
     elif have psql; then
       server="$(psql -XAtqc 'show server_version_num')" || die "cannot connect to $PGHOST/$PGDATABASE"
       local_major="$(pg_major "$(pg_dump --version)")"
@@ -265,7 +286,7 @@ dump_velotimer() {
     fi
   fi
   [ "$use_docker" = false ] || need_docker pg_dump
-  [ -z "${PGSSLROOTCERT:-}" ] || [ "$use_docker" = false ] \
+  [ -z "${PGSSLROOTCERT:-}" ] || [ "$PGSSLROOTCERT" = system ] || [ "$use_docker" = false ] \
     || die "Root Certificate is set, which does not work with containers; install pg_dump locally"
 
   log "velotimer: dumping $PGHOST/$PGDATABASE to $file (15M+ passings, expect several minutes)"
