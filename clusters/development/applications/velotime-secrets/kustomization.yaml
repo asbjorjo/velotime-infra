@@ -52,3 +52,7 @@ patches:
     target:
       kind: ExternalSecret
       name: module-statistics-processor
+  - path: keycloak-identity/webui.yaml
+    target:
+      kind: ExternalSecret
+      name: webui

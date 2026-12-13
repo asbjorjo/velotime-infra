@@ -40,6 +40,7 @@ class FluxLayoutTests(unittest.TestCase):
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
+    USER_DIRECTORY_CLIENT_SECRET = False
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
     # Other production-only root Kustomizations with no dependants.
@@ -329,6 +330,16 @@ class FluxLayoutTests(unittest.TestCase):
         template = secret["spec"]["target"]["template"]["data"]
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in keys)
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in template)
+
+    def test_webui_directory_client_secret_follows_its_keycloak_identity(self):
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "webui"
+        )
+        keys = [entry["secretKey"] for entry in secret["spec"]["data"]]
+        template = secret["spec"]["target"]["template"]["data"]
+        self.assertEqual(self.USER_DIRECTORY_CLIENT_SECRET, "USER_DIRECTORY_CLIENT_SECRET" in keys)
+        self.assertEqual(self.USER_DIRECTORY_CLIENT_SECRET, "USER_DIRECTORY_CLIENT_SECRET" in template)
 
     def test_profiles_uses_existing_vault_database_and_cache_credentials(self):
         release = next(
@@ -1282,6 +1293,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     AUTH_HOST = "auth.veloti.me"
     MESSAGEBUS_SAS = True
     STATISTICS_CLIENT_SECRET = True
+    USER_DIRECTORY_CLIENT_SECRET = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )
