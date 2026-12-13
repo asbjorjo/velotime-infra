@@ -289,8 +289,36 @@ resource "azurerm_key_vault_secret" "agent_configuration_key" {
   value        = random_bytes.agent_configuration_key.base64
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
+}
+
+# Strava echoes this token when the export push subscription is created (VeloTimer README "Session export").
+# The Strava client ID and secret are the sign-in app's keycloak-strava-* secrets, set by hand.
+resource "random_password" "strava_webhook_verify_token" {
+  length  = 32
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "strava_webhook_verify_token" {
+  name         = "velotime-strava-webhook-verify-token"
+  value        = random_password.strava_webhook_verify_token.result
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
 
   lifecycle {
     ignore_changes = [value]
   }
+}
+
+# Encrypts the Export service's Data Protection key ring (VeloTimer README "Session export"), which protects riders'
+# Strava tokens in the same database: 32 random bytes in base64, read as Export__KeyRingKey. Generated once; replacing
+# it makes the stored tokens unreadable and riders connect Strava again.
+resource "random_bytes" "export_key_ring_key" {
+  length = 32
+}
+
+resource "azurerm_key_vault_secret" "export_key_ring_key" {
+  name         = "velotime-export-key-ring-key"
+  value        = random_bytes.export_key_ring_key.base64
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
 }

@@ -161,6 +161,10 @@ spec:
             - development.skati.me
     valkey:
       replicaCount: 0
+    # Strava sends riders back here after they connect (the app's callback domain field is informational).
+    module-export-api:
+      strava:
+        redirectUri: https://development.veloti.me/export/strava/callback
     messageBusTopology:
       # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
       # velotime-messagebus-management Secret. Needs a VeloTime chart with messageBusTopology.azureIdentity: older
