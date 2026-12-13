@@ -1,0 +1,10 @@
+# Development reaches Service Bus through Keycloak-brokered managed identities (VeloTimer
+# docs/azure-workload-identity-plan.md), so this Secret drops its SAS connection string. The test ops fail the
+# build if the base list moves, instead of removing the wrong entry.
+- op: test
+  path: /spec/data/10/secretKey
+  value: ConnectionStrings__MessageBus
+- op: remove
+  path: /spec/data/10
+- op: remove
+  path: /spec/target/template/data/ConnectionStrings__MessageBus

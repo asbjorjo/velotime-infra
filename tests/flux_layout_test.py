@@ -37,6 +37,8 @@ class FluxLayoutTests(unittest.TestCase):
     WEBUI_MEMORY_REQUEST = "256Mi"
     WEBUI_HOST = "development.veloti.me"
     AUTH_HOST = "auth.development.veloti.me"
+    # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
+    MESSAGEBUS_SAS = False
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
     # Other production-only root Kustomizations with no dependants.
@@ -294,6 +296,10 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(spec["target"]["name"], secret_name)
         self.assertEqual(spec["target"]["creationPolicy"], "Owner")
         self.assertEqual(spec["target"]["template"]["engineVersion"], "v2")
+        if not self.MESSAGEBUS_SAS:
+            self.assertNotIn("ConnectionStrings__MessageBus", spec["target"]["template"]["data"])
+            self.assertFalse([e for e in spec["data"] if e["secretKey"].startswith("ConnectionStrings__MessageBus")])
+            return
         self.assertEqual(
             spec["target"]["template"]["data"]["ConnectionStrings__MessageBus"],
             "{{ .ConnectionStrings__MessageBus }}",
@@ -1263,6 +1269,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     WEBUI_HOST = "production.veloti.me"
     WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
+    MESSAGEBUS_SAS = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )
