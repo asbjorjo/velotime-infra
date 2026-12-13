@@ -106,9 +106,6 @@ spec:
       # Service Bus through the Keycloak-brokered managed identity instead of the SAS connection string (VeloTimer
       # docs/azure-workload-identity-plan.md). Client and tenant IDs come from the Secret (velotime-secrets patch).
       # Needs a VeloTime chart with azureIdentity; older charts ignore it.
-      # Its Keycloak client (velotime.statistics.processor) takes the pod's service account token instead of the secret.
-      keycloakIdentity:
-        enabled: true
       azureIdentity:
         enabled: true
         keycloakClientId: velotime.azure.statistics-processor
