@@ -11,6 +11,10 @@ terraform {
       source  = "UpCloudLtd/upcloud"
       version = ">= 5.46.0"
     }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.10"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 5.11"
@@ -29,5 +33,11 @@ terraform {
 provider "azurerm" {
   features {}
 
+  use_oidc = true
+}
+
+# Reads the same ARM_CLIENT_ID / ARM_TENANT_ID / ARM_USE_OIDC environment as azurerm. The deploy identity needs the
+# Microsoft Graph application permission Application.ReadWrite.OwnedBy to create the DNS application (terraform/dns-identity).
+provider "azuread" {
   use_oidc = true
 }

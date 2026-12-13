@@ -181,3 +181,23 @@ variable "kubernetes_cluster_id" {
   description = "UUID of the UKS cluster, stored in the vault as upcloud-cluster-id for the production replay node sizer."
   type        = string
 }
+
+variable "dns_tenant_id" {
+  description = "Tenant of the DNS service principal, stored in the vault as velotime-dns-azure-tenant-id."
+  type        = string
+}
+
+variable "dns_subscription_id" {
+  description = "Subscription of the DNS zones, stored in the vault as velotime-dns-azure-subscription-id."
+  type        = string
+}
+
+variable "dns_resource_group_name" {
+  description = "Resource group of the DNS zones, stored in the vault as velotime-dns-azure-resource-group."
+  type        = string
+}
+
+variable "dns_client_id" {
+  description = "Client ID of the DNS service principal, stored in the vault as velotime-dns-azure-client-id."
+  type        = string
+}
