@@ -522,9 +522,11 @@ class FluxLayoutTests(unittest.TestCase):
             "STRAVA_CLIENT_ID": "keycloak-strava-client-id",
             "STRAVA_CLIENT_SECRET": "keycloak-strava-client-secret",
             "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
+            "EXPORT_KEY_RING_KEY": "velotime-export-key-ring-key",
         })
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
+        self.assertIn('name         = "velotime-export-key-ring-key"', vault)
         data = spec["target"]["template"]["data"]
         self.assertEqual(data["Export__Strava__ClientSecret"], "{{ .STRAVA_CLIENT_SECRET }}")
         self.assertNotIn("ConnectionStrings__cache", data)

@@ -308,3 +308,17 @@ resource "azurerm_key_vault_secret" "strava_webhook_verify_token" {
     ignore_changes = [value]
   }
 }
+
+# Encrypts the Export service's Data Protection key ring (VeloTimer README "Session export"), which protects riders'
+# Strava tokens in the same database: 32 random bytes in base64, read as Export__KeyRingKey. Generated once; replacing
+# it makes the stored tokens unreadable and riders connect Strava again.
+resource "random_bytes" "export_key_ring_key" {
+  length = 32
+}
+
+resource "azurerm_key_vault_secret" "export_key_ring_key" {
+  name         = "velotime-export-key-ring-key"
+  value        = random_bytes.export_key_ring_key.base64
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
