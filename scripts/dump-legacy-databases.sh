@@ -232,8 +232,8 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 if [ "$DRY_RUN" = true ]; then
   if wants velotimer; then
-    printf 'velotimer\thost=%s port=%s dbname=%s user=%s sslmode=%s sslrootcert=%s password=%s\n' \
-      "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGSSLMODE" "${PGSSLROOTCERT:-default}" "$([ -n "$PGPASSWORD" ] && echo set || echo unset)"
+    printf 'velotimer\thost=%s port=%s dbname=%s user=%s sslmode=%s sslrootcert=%s (%s)\n' \
+      "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGSSLMODE" "${PGSSLROOTCERT:-default}" "$([ -n "$PGPASSWORD" ] && echo "with password" || echo "no password")"
     printf 'velotimer\tpg_dump --format=custom --compress=6 > %s\n' "${OUTPUT:-DIR}/velotimer-$STAMP.dump"
   fi
   if wants identity; then

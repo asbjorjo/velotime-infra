@@ -28,13 +28,13 @@ class LegacyDumpTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         line = result.stdout.splitlines()[0]
-        self.assertIn("host=pg.example.com port=11569 dbname=velotimer user=velo sslmode=verify-full sslrootcert=system password=set", line)
+        self.assertIn("host=pg.example.com port=11569 dbname=velotimer user=velo sslmode=verify-full sslrootcert=system (with password)", line)
         self.assertNotIn("a;b", result.stdout + result.stderr)
 
     def test_npgsql_defaults(self):
         result = dry_run("velotimer", VELOTIMERDB="Server=h;Database=d;Username=u")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("port=5432 dbname=d user=u sslmode=prefer sslrootcert=default password=unset", result.stdout)
+        self.assertIn("port=5432 dbname=d user=u sslmode=prefer sslrootcert=default (no password)", result.stdout)
 
     def test_azure_pgbouncer_port_becomes_direct_port(self):
         conn = "Host=v1.postgres.database.azure.com;Port=6432;Database=d;Username=u;SSL Mode=Require"
