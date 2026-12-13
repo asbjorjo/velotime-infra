@@ -24,3 +24,27 @@ patches:
     target:
       kind: ExternalSecret
       name: velotime-messagebus-management
+  - path: messagebus-sas/module-facilities-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-facilities-api
+  - path: messagebus-sas/module-statistics-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-api
+  - path: messagebus-sas/module-statistics-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
+  - path: messagebus-sas/module-timing-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-api
+  - path: messagebus-sas/module-timing-processor.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-processor
+  - path: messagebus-sas/velotime-messagebus-management.yaml
+    target:
+      kind: ExternalSecret
+      name: velotime-messagebus-management

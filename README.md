@@ -479,7 +479,9 @@ Workload Identity does not work. Instead:
 Roles follow what each host does: processors that only consume and publish get Data Receiver/Sender, APIs Data
 Sender, and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
 also stands in for its `MessageBusManagement` connection. The Timing API keeps the `agent-token-*` SAS rules it signs
-agent tokens with, and the vault's SAS connection strings stay until every host runs on its identity.
+agent tokens with. Development's Secrets no longer carry `ConnectionStrings__MessageBus` or
+`ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`);
+production still uses them.
 
 Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
