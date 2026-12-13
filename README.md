@@ -489,6 +489,13 @@ ServiceAccount (`VELOTIME_SERVICE_CLIENT_ACCOUNTS`), and the VeloTime chart's `k
 send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the deprecated "Full scope allowed" with explicit
 realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`); development runs both.
 
+Keycloak finds a `federated-jwt` client by the token's issuer and subject, so a ServiceAccount can belong to one client
+only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLIENTS` (azure-federation CronJob) makes
+an optional client scope named like the old Azure client with the Azure audience and subject, leaves `service_account`
+as the client's only default scope, adds `velotime` and the Azure scope as optional ones, and deletes the old Azure
+client. The chart's `keycloakIdentity.scope: velotime` and `azureIdentity.keycloakScope` pick the token per call;
+the managed identity's federated credential is unchanged. Development does this for the Statistics processor.
+
 Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
 Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:
