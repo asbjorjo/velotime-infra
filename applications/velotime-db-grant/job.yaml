@@ -15,12 +15,15 @@ spec:
       containers:
         - name: grant
           image: postgres:18-alpine
+          # PostGIS is not a trusted extension, so only the admin role can create it; VeloTime's Facilities migration
+          # then finds it (CREATE EXTENSION IF NOT EXISTS skips the privilege check when it exists). Extensions are
+          # per database, so the second call connects to the VeloTime database.
           command:
-            - psql
-            - -v
-            - ON_ERROR_STOP=1
-            - -c
-            - GRANT ALL PRIVILEGES ON DATABASE "$(VELOTIME_DB_NAME)" TO "$(VELOTIME_DB_USER)";
+            - sh
+            - -ec
+            - |
+              psql -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON DATABASE \"$VELOTIME_DB_NAME\" TO \"$VELOTIME_DB_USER\";"
+              psql -v ON_ERROR_STOP=1 -d "$VELOTIME_DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS postgis;"
           env:
             - name: PGHOST
               valueFrom:
