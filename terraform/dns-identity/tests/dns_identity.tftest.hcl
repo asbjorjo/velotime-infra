@@ -71,7 +71,7 @@ run "rotation_identity_trusts_only_its_environment" {
   command = plan
 
   assert {
-    condition     = azurerm_federated_identity_credential.github.subject == "repo:asbjorjo/velotime-infra:environment:test-dns-rotation" && azurerm_federated_identity_credential.github.issuer == "https://token.actions.githubusercontent.com"
+    condition     = azurerm_federated_identity_credential.github.subject == "repo:asbjorjo@514378/velotime-infra@1368685034:environment:test-dns-rotation" && azurerm_federated_identity_credential.github.issuer == "https://token.actions.githubusercontent.com"
     error_message = "Only the rotation environment's workflow may sign in as the rotation identity."
   }
 

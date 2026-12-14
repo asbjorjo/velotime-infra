@@ -37,8 +37,10 @@ resource "azurerm_federated_identity_credential" "github" {
   name                      = "github-${var.basename}-dns-rotation"
   user_assigned_identity_id = azurerm_user_assigned_identity.rotation.id
   issuer                    = "https://token.actions.githubusercontent.com"
-  subject                   = "repo:${var.github_repository}:environment:${var.basename}-dns-rotation"
-  audience                  = ["api://AzureADTokenExchange"]
+  # GitHub's immutable subject: owner and repository carry their numeric IDs, so a renamed, transferred or recreated
+  # repository with the same name cannot match.
+  subject  = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repository}@${var.github_repository_id}:environment:${var.basename}-dns-rotation"
+  audience = ["api://AzureADTokenExchange"]
 }
 
 # Owners: the deploy identity (Application.ReadWrite.OwnedBy lets it manage only applications it owns) and the
