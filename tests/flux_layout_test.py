@@ -41,6 +41,8 @@ class FluxLayoutTests(unittest.TestCase):
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
     USER_DIRECTORY_CLIENT_SECRET = False
+    # The Timing processor calls no VeloTime API since VeloTime 2.9.0, so development dropped its Keycloak client.
+    TIMING_PROCESSOR_CLIENT = False
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
     # Other production-only root Kustomizations with no dependants.
@@ -326,6 +328,20 @@ class FluxLayoutTests(unittest.TestCase):
         template = secret["spec"]["target"]["template"]["data"]
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in keys)
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in template)
+
+    def test_timing_processor_keycloak_client_and_secret_go_together(self):
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-timing-processor"
+        )
+        keys = [entry["secretKey"] for entry in secret["spec"]["data"]]
+        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "CLIENT_SECRET" in keys)
+        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "CLIENT_SECRET" in secret["spec"]["target"]["template"]["data"])
+        clients = {
+            resource["metadata"]["name"] for resource in self.workloads["keycloak-clients"]
+            if resource["kind"] == "KeycloakOIDCClient"
+        }
+        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "velotime.timing.processor" in clients)
 
     def test_webui_directory_client_secret_follows_its_keycloak_identity(self):
         secret = next(
@@ -1331,6 +1347,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     MESSAGEBUS_SAS = True
     STATISTICS_CLIENT_SECRET = True
     USER_DIRECTORY_CLIENT_SECRET = True
+    TIMING_PROCESSOR_CLIENT = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )
