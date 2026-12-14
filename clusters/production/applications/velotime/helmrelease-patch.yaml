@@ -140,18 +140,6 @@ spec:
           memory: 192Mi
         limits:
           memory: 512Mi
-    # Session export: the upload queue and the Strava rate-limit pause live in the export schema, so two replicas
-    # share them. Strava sends riders back to one host: production.veloti.me until the v1 cut-over moves the WebUI
-    # to veloti.me (then change it here too).
-    module-export-api:
-      replicaCount: 2
-      resources:
-        requests:
-          memory: 192Mi
-        limits:
-          memory: 512Mi
-      strava:
-        redirectUri: https://production.veloti.me/export/strava/callback
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
     # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder

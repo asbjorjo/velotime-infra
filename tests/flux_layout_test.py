@@ -39,6 +39,8 @@ class FluxLayoutTests(unittest.TestCase):
     AUTH_HOST = "auth.development.veloti.me"
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
+    # Session export runs in development until a stable VeloTime release has the Export service.
+    EXPORT = True
     STATISTICS_CLIENT_SECRET = False
     USER_DIRECTORY_CLIENT_SECRET = False
     # Development runs no standalone database, node or cluster telemetry collector.
@@ -463,8 +465,8 @@ class FluxLayoutTests(unittest.TestCase):
         )
         domains = release["spec"]["values"]["migrationJobs"]["domains"]
         self.assertEqual(set(domains), {
-            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
-        })
+            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access",
+        } | ({"export"} if self.EXPORT else set()))
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
                 self.assertEqual(overrides["existingSecret"], "velotime-migration-database")
@@ -495,6 +497,8 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assert_module_api_secret(release, name)
 
     def test_export_api_uses_vault_database_and_strava_credentials(self):
+        if not self.EXPORT:
+            self.skipTest("no Export service in this cluster's chart")
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
@@ -529,12 +533,20 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn("{{ .VELOTIMEDB_POOL_PORT }}", data["ConnectionStrings__velotimedb"])
         self.assertEqual(release["spec"]["values"]["migrationJobs"]["domains"]["export"],
                          {"existingSecret": "velotime-migration-database"})
-        for cluster, host in (("development", "development.veloti.me"), ("production", "production.veloti.me")):
-            with self.subTest(cluster=cluster):
-                patch = yaml.safe_load(
-                    (ROOT / f"clusters/{cluster}/applications/velotime/helmrelease-patch.yaml").read_text())
-                self.assertEqual(patch["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
-                                 f"https://{host}/export/strava/callback")
+        self.assertEqual(release["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
+                         f"https://{self.WEBUI_HOST}/export/strava/callback")
+
+    def test_no_export_values_or_secrets_without_the_export_service(self):
+        if self.EXPORT:
+            self.skipTest("this cluster runs the Export service")
+        values = self.release("velotime")["spec"]["values"]
+        self.assertNotIn("module-export-api", values)
+        self.assertNotIn("export", values["migrationJobs"]["domains"])
+        names = {
+            resource["metadata"]["name"] for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+        }
+        self.assertNotIn("module-export-api", names)
 
     def assert_module_api_secret(self, release, name):
         self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
@@ -1329,6 +1341,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
     MESSAGEBUS_SAS = True
+    # The pinned stable chart has no Export service: no export values, migration domain or ExternalSecret.
+    EXPORT = False
     STATISTICS_CLIENT_SECRET = True
     USER_DIRECTORY_CLIENT_SECRET = True
     STANDALONE_COLLECTORS = (
@@ -1338,7 +1352,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
-        "module-export-api",
     )
 
     test_bootstrap_runs_as_velotime_hook_after_migrations = None
@@ -1638,7 +1651,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         values = self.release("velotime")["spec"]["values"]
         expected = {
             "module-access-api": ("192Mi", "512Mi"),
-            "module-export-api": ("192Mi", "512Mi"),
             "module-notifications-api": ("192Mi", "512Mi"),
             "module-profiles-api": ("192Mi", "512Mi"),
             "module-displays-api": ("320Mi", "768Mi"),
