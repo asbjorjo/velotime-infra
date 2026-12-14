@@ -8,21 +8,11 @@ module "flux_operator_bootstrap" {
     instance_yaml = file("${path.module}/../clusters/${var.environment}/flux-system/flux-instance.yaml")
   }
 
-  # Reconciled by Terraform on every apply; only a hash is persisted to state, never the token.
+  # Reconciled by Terraform on every apply; only a hash is persisted to state, never the secret values. The bootstrap
+  # garbage-collects Secrets dropped from this list. The Flux sources need no credentials: velotime-infra, VeloTimer and
+  # the GHCR charts are public.
   managed_resources = {
     secrets_yaml = join("\n---\n", compact([
-      yamlencode({
-        apiVersion = "v1"
-        kind       = "Secret"
-        metadata = {
-          name = "flux-system"
-        }
-        type = "Opaque"
-        stringData = {
-          username = var.flux_git_username
-          password = var.flux_git_token
-        }
-      }),
       local.external_secrets_azure_enabled ? yamlencode({
         apiVersion = "v1"
         kind       = "Secret"

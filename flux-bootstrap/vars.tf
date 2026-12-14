@@ -9,17 +9,6 @@ variable "flux_bootstrap_revision" {
   type        = number
 }
 
-variable "flux_git_username" {
-  description = "Username for the flux-system git pull secret (HTTPS basic-auth)."
-  type        = string
-}
-
-variable "flux_git_token" {
-  description = "GitHub PAT with read access to this repo, used as the flux-system git pull secret (HTTPS basic-auth)."
-  type        = string
-  sensitive   = true
-}
-
 variable "azure_client_id" {
   description = "Client (application) ID used by the External Secrets Azure Key Vault ClusterSecretStore."
   type        = string

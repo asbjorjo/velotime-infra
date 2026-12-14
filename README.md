@@ -36,7 +36,6 @@ Configure the following variables in each Terraform GitHub Environment (`develop
 - `BACKEND_REGION`: The region of the Object Storage bucket (e.g., `europe-1`).
 - `BACKEND_ENDPOINT`: The S3-compatible endpoint URL (e.g., `https://spfj4.upcloudobjects.com`).
 - `ADMIN_IP_FILTER`: JSON array of allowed IP addresses/CIDRs for admin access, such as `["203.0.113.10/32"]`. Passed as-is to Terraform's `admin_ip_filter` variable, which sets the cluster's `control_plane_ip_filter`. The `flux-bootstrap` workflow separately opens the control-plane API to its own runner's IP for the duration of its run (see [Flux CD Bootstrap](#flux-cd-bootstrap)); it does not modify this variable's persisted value.
-- `FLUX_GIT_USERNAME`: Username for Flux's `flux-system` git pull secret. It is passed to Flux bootstrap at runtime.
 - `AZURE_TF_CLIENT_ID`: Client ID of the dedicated Terraform service principal used by the `terraform/keyvault` module (authenticates via GitHub Actions OIDC federated credential, no client secret).
 - `AZURE_TENANT_ID`: Azure AD tenant ID for that service principal.
 - `AZURE_ESO_OBJECT_ID`: Azure AD object ID (not client ID) of the External Secrets service principal (`AZURE_CLIENT_ID` below), granted read-only access to the Key Vault created by `terraform/keyvault`.
@@ -55,7 +54,6 @@ Configure these secrets (at the environment or repository level):
 
 The `flux-bootstrap` workflow additionally requires:
 
-- `FLUX_GIT_TOKEN`: GitHub PAT with read access to this repo, used as the Flux `flux-system` git pull secret.
 - `UPCLOUD_TOKEN`, `UPCLOUD_S3_ACCESS_KEY_ID`, `UPCLOUD_S3_SECRET_ACCESS_KEY` (shared with the core deployment above).
 - `AZURE_CLIENT_SECRET`: Client secret paired with `AZURE_CLIENT_ID`, used by the External Secrets Operator to authenticate to Azure Key Vault.
 
@@ -558,9 +556,9 @@ own state (`velotime-infra/flux-bootstrap.tfstate` in the same environment bucke
 module. It reads the `FluxInstance` manifest from
 `clusters/<environment>/flux-system/flux-instance.yaml`, where `<environment>` is loaded from
 the matching `flux-bootstrap/environments/<environment>.tfvars` file — a matching manifest must
-exist for each environment before that environment's plan or apply can succeed. The `flux-system` git pull secret used by
-`sync.pullSecret` is provisioned from the `FLUX_GIT_TOKEN` secret above and reconciled on
-every apply.
+exist for each environment before that environment's plan or apply can succeed. Flux syncs this repository over
+anonymous HTTPS (it is public), so the `FluxInstance` has no `sync.pullSecret` and the bootstrap provisions no git
+credentials.
 
 Since `flux-bootstrap/` has no `upcloud` provider, its `helm` and `kubernetes` providers read a
 kubeconfig file (`flux-bootstrap/kubeconfig.yml`, git-ignored) that the `flux-bootstrap-apply.yml`

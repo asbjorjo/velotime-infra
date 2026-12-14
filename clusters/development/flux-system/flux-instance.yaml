@@ -20,7 +20,6 @@ spec:
     url: https://github.com/asbjorjo/velotime-infra.git
     ref: refs/heads/main
     path: clusters/development
-    pullSecret: flux-system
   # The Flux controllers request 100m CPU each; the two 1 vCPU development nodes need them smaller.
   kustomize:
     patches:
