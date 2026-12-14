@@ -69,6 +69,52 @@ For each environment that deploys external-dns, populate these secrets in the va
 
 The external-dns service principal needs `Reader` on the resource group and `Contributor` or `DNS Zone Contributor` on the DNS zone. Within the infrastructure layer, `external-dns-secrets` waits for both `external-dns-namespace` and the shared store (`external-secrets-crs`), then its ExternalSecret renders these values into the `external-dns/external-dns-azure-config` Secret's `azure.json` key. The external-dns Kustomization waits for `external-dns-secrets` before reconciling its HelmRelease; OpenTofu no longer creates the namespace or configuration Secret. The shared store does not depend on external-dns.
 
+#### DNS service principal
+
+`terraform/dns-identity` creates the DNS service principal per environment: the app registration
+`velotime-<basename>-dns` with `Reader` on `dns_resource_group_name` and `DNS Zone Contributor` on the veloti.me and
+skati.me zones, and writes its tenant, subscription, resource group and client ID to the vault as
+`velotime-dns-azure-*`. It stays a client-secret identity on purpose: the infrastructure layer (external-dns,
+cert-manager DNS-01, External Secrets) must not depend on Keycloak, and neither external-dns nor cert-manager's Azure DNS
+solver accepts a client certificate.
+
+Terraform never holds the password. The [DNS Secret Rotation](.github/workflows/dns-secret-rotation.yml) workflow runs
+daily ([scripts/rotate-dns-client-secret.sh](scripts/rotate-dns-client-secret.sh)): when the password named by the
+vault secret's `keyId` tag is 30 days old it adds a new one valid for 60 days, writes it to
+`velotime-dns-azure-client-secret` as a new version, and removes passwords only once they have expired, so the old one
+keeps working until External Secrets syncs the new one. Run it by hand with `force` to rotate now (for example after a
+leak; then remove the leaked password in Entra ID), or with `dry_run` to see what it would do.
+
+The workflow runs in its own GitHub environment, `<environment>-dns-rotation`, which has no required reviewers, so
+production rotates without the core deployment's approval. That is safe because its identity, the user-assigned
+managed identity `velotime-<basename>-dns-rotation`, can do nothing else: its federated credential trusts only that
+environment, its only Azure role is `Key Vault Secrets Officer` on the one secret, and its Microsoft Graph permission
+`Application.ReadWrite.OwnedBy` covers only applications it owns (the DNS app). It needs no state bucket or UpCloud
+credentials.
+
+One-time setup per environment:
+
+1. Before the first apply, grant the deploy identity (`AZURE_TF_CLIENT_ID`) the Microsoft Graph application permission
+   `Application.ReadWrite.OwnedBy` with admin consent, so it can create the app registration it then owns. It also
+   needs to create role assignments on the DNS resource group.
+2. After the apply, grant the rotation identity the same Graph permission (Terraform cannot without the far broader
+   `AppRoleAssignment.ReadWrite.All`):
+
+   ```sh
+   principal=$(tofu -chdir=terraform output -raw dns_rotation_principal_id)
+   graph=$(az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id -o tsv)
+   role=$(az ad sp show --id 00000003-0000-0000-c000-000000000000 \
+     --query "appRoles[?value=='Application.ReadWrite.OwnedBy'].id" -o tsv)
+   az rest --method post --url "https://graph.microsoft.com/v1.0/servicePrincipals/${principal}/appRoleAssignments" \
+     --body "{\"principalId\":\"${principal}\",\"resourceId\":\"${graph}\",\"appRoleId\":\"${role}\"}"
+   ```
+
+3. Create the GitHub environment `<environment>-dns-rotation` with no reviewers and deployment branches limited to
+   `main`, and set its variables `AZURE_CLIENT_ID` (output `dns_rotation_client_id`), `AZURE_TENANT_ID` and
+   `DNS_APP_OBJECT_ID` (output `dns_app_object_id`). The workflow skips an environment until these are set.
+4. Run the workflow once by hand. Until then `velotime-dns-azure-client-secret` holds the placeholder
+   `pending-rotation`.
+
 ### State storage bootstrap
 
 [`scripts/bootstrap-state-storage.sh`](scripts/bootstrap-state-storage.sh) sets up the OpenTofu state storage that `BACKEND_ENDPOINT`, `BACKEND_REGION`, `UPCLOUD_S3_ACCESS_KEY_ID`, and `UPCLOUD_S3_SECRET_ACCESS_KEY` point at. It uses `upctl` for the Object Storage service, buckets, users, and access keys, and the UpCloud API for inline user policies, which `upctl` does not cover. It creates or reuses:

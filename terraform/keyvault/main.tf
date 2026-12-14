@@ -309,6 +309,49 @@ resource "azurerm_key_vault_secret" "strava_webhook_verify_token" {
   }
 }
 
+# The DNS service principal (terraform/dns-identity) for external-dns and cert-manager's DNS-01 solver. The
+# ExternalSecrets in external-dns-secrets and cert-manager-dns01-secrets read these.
+resource "azurerm_key_vault_secret" "dns_tenant_id" {
+  name         = "velotime-dns-azure-tenant-id"
+  value        = var.dns_tenant_id
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "dns_subscription_id" {
+  name         = "velotime-dns-azure-subscription-id"
+  value        = var.dns_subscription_id
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "dns_resource_group" {
+  name         = "velotime-dns-azure-resource-group"
+  value        = var.dns_resource_group_name
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "dns_client_id" {
+  name         = "velotime-dns-azure-client-id"
+  value        = var.dns_client_id
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
+
+# Terraform only creates the secret. The DNS Secret Rotation workflow writes every real value as a new version, so
+# Terraform never sees a password; until its first run the secret holds this placeholder.
+resource "azurerm_key_vault_secret" "dns_client_secret" {
+  name         = "velotime-dns-azure-client-secret"
+  value        = "pending-rotation"
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+
+  lifecycle {
+    ignore_changes = [value, expiration_date, tags]
+  }
+}
+
 # Encrypts the Export service's Data Protection key ring (VeloTimer README "Session export"), which protects riders'
 # Strava tokens in the same database: 32 random bytes in base64, read as Export__KeyRingKey. Generated once; replacing
 # it makes the stored tokens unreadable and riders connect Strava again.

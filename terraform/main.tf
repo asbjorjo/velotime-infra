@@ -124,6 +124,25 @@ module "keyvault" {
 
   agent_token_send_connection_string   = module.servicebus.agent_token_send_connection_string
   agent_token_listen_connection_string = module.servicebus.agent_token_listen_connection_string
+
+  dns_tenant_id           = module.dns_identity.tenant_id
+  dns_subscription_id     = module.dns_identity.subscription_id
+  dns_resource_group_name = module.dns_identity.resource_group_name
+  dns_client_id           = module.dns_identity.client_id
+}
+
+# The service principal external-dns and cert-manager's DNS-01 solver use for the public DNS zones. Its client
+# secret is rotated by the DNS Secret Rotation workflow, outside this approval-gated deployment. It stays off the
+# Keycloak-brokered identities below so the infrastructure layer does not depend on Keycloak.
+module "dns_identity" {
+  source = "./dns-identity"
+
+  basename                      = var.basename
+  location                      = var.azure_location
+  resource_group_name           = module.keyvault.resource_group_name
+  dns_resource_group_name       = var.dns_resource_group_name
+  dns_zones                     = toset([var.velotime_dns_zone, var.skating_dns_zone])
+  client_secret_vault_secret_id = module.keyvault.dns_client_secret_id
 }
 
 # Keycloak-brokered managed identities for pods (VeloTimer docs/azure-workload-identity-plan.md). None unless the
