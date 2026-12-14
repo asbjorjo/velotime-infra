@@ -21,7 +21,6 @@ CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
 # Keycloak admin API refuses the directory client. Keycloak's default for clients created that way is off.
 SERVICE_CLIENT_IDS = (
     "velotime.statistics.processor",
-    "velotime.timing.processor",
     "velotime.webui.directory",
 )
 

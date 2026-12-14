@@ -77,7 +77,7 @@ class ServiceClientTests(unittest.TestCase):
         self.assertLess(order.index(("POST", "realm")), order.index(("PUT", "svc-1")))
 
     def test_repeat_runs_write_nothing(self):
-        self.add("svc-1", "velotime.timing.processor")
+        self.add("svc-1", "velotime.webui.directory")
         service_clients.ensure_role_scopes(self.api, "token")
         self.writes.clear()
         service_clients.ensure_role_scopes(self.api, "token")
