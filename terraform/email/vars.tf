@@ -40,3 +40,9 @@ variable "dmarc_policy" {
   description = "DMARC record for the sending domain. Starts at p=none; tighten to quarantine once reports are clean."
   default     = "v=DMARC1; p=none"
 }
+
+variable "subscribe_tem_offer" {
+  type        = bool
+  description = "Subscribe the Project to TEM's Essential offer through the API (needs curl and SCW_SECRET_KEY). Tests turn it off."
+  default     = true
+}

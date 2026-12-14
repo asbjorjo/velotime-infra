@@ -22,12 +22,42 @@ resource "scaleway_account_project" "email" {
   description = "VeloTime ${var.basename}: transactional email (managed by velotime-infra Terraform)."
 }
 
+# TEM refuses domains in a Project without an offer subscription ("No active offer subscription for the project"), and
+# the provider has no resource for it. Subscribe the new Project to the pay-as-you-go Essential offer through the API,
+# with the deploy job's SCW_SECRET_KEY; a Project that already has an offer is left as it is.
+resource "terraform_data" "tem_offer" {
+  count = local.enabled && var.subscribe_tem_offer ? 1 : 0
+
+  triggers_replace = [scaleway_account_project.email[0].id]
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    environment = {
+      PROJECT_ID = scaleway_account_project.email[0].id
+      OFFER      = "essential"
+    }
+    command = <<-EOT
+      set -eu
+      api="https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/offer-subscriptions"
+      current=$(curl -sS -H "X-Auth-Token: $SCW_SECRET_KEY" "$api?project_id=$PROJECT_ID" || true)
+      case "$current" in
+        *'"offer_name":"essential"'*|*'"offer_name":"scale"'*) echo "TEM offer already active"; exit 0 ;;
+      esac
+      curl -fsS -X PATCH -H "X-Auth-Token: $SCW_SECRET_KEY" -H "Content-Type: application/json" \
+        -d "{\"project_id\":\"$PROJECT_ID\",\"name\":\"$OFFER\"}" "$api" > /dev/null
+      echo "TEM $OFFER offer subscribed"
+    EOT
+  }
+}
+
 resource "scaleway_tem_domain" "email" {
   count = local.count
 
   name       = var.domain
   accept_tos = true
   project_id = scaleway_account_project.email[0].id
+
+  depends_on = [terraform_data.tem_offer]
 }
 
 locals {

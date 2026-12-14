@@ -554,7 +554,9 @@ Services Email was ruled out because Microsoft retires it on 30 September 2028.
 Setting `email_domain` (a subdomain of `velotime_dns_zone`; development: `mail.development.veloti.me`) makes the module
 create, per environment:
 
-- the Scaleway Project `velotime-<basename>` and the TEM domain in it;
+- the Scaleway Project `velotime-<basename>`, subscribed to TEM's pay-as-you-go Essential offer (an API call from
+  the deploy job: TEM refuses domains in a Project without an offer, and the provider has no resource for it), and the
+  TEM domain in it;
 - in Azure DNS: SPF (TXT on the subdomain), DKIM (TXT `<project id>._domainkey.<subdomain>`), DMARC (TXT
   `_dmarc.<subdomain>`, `p=none` until reports are clean; `dmarc_policy`), and TEM's blackhole MX. Terraform owns them;
   external-dns never touches them. Sending from a subdomain keeps SPF off the zone apex;

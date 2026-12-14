@@ -38,7 +38,9 @@ variables {
   basename                = "test"
   dns_zone                = "example.test"
   dns_resource_group_name = "velotime-rg-test"
-  key_vault_id            = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.KeyVault/vaults/velotime-test"
+  # The offer subscription calls the Scaleway API from a provisioner, which the mocks cannot stand in for.
+  subscribe_tem_offer = false
+  key_vault_id        = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.KeyVault/vaults/velotime-test"
 }
 
 run "off_without_a_domain" {
