@@ -13,6 +13,8 @@ class ServiceClientTests(unittest.TestCase):
         self.roles = {name: {"id": f"role-{name}", "name": name}
                       for roles in service_clients.CLIENT_ROLE_SCOPES.values() for name in roles}
         self.roles["velotime-user"] = {"id": "role-velotime-user", "name": "velotime-user"}
+        self.client_roles = {}
+        self.client_mapped = {}
         self.writes = []
         self.api = Mock()
         self.api.request.side_effect = self.request
@@ -43,7 +45,13 @@ class ServiceClientTests(unittest.TestCase):
             self.writes.append((method, path, copy.deepcopy(payload)))
             self.clients[internal_id] = copy.deepcopy(payload)
             return None
-        mapped = self.mapped[internal_id]
+        if rest[1] == "roles":
+            role = self.client_roles.get((internal_id, rest[2]))
+            if role is None:
+                raise APIError(404)
+            return copy.deepcopy(role)
+        mapped = (self.mapped[internal_id] if rest[2] == "realm"
+                  else self.client_mapped.setdefault((internal_id, rest[3]), {}))
         if method == "GET":
             return [copy.deepcopy(role) for role in mapped.values()]
         self.writes.append((method, path, copy.deepcopy(payload)))
@@ -78,6 +86,33 @@ class ServiceClientTests(unittest.TestCase):
 
     def test_missing_realm_role_fails_before_full_scope_changes(self):
         del self.roles["velotime-admin"]
+        self.add("web", "velotime.webui")
+        with self.assertRaises(RuntimeError):
+            service_clients.ensure_role_scopes(self.api, "token")
+        self.assertTrue(self.clients["web"]["fullScopeAllowed"])
+
+    def add_account_client(self):
+        self.add("acct", "account")
+        for name in ("manage-account", "view-profile", "manage-account-links"):
+            self.client_roles[("acct", name)] = {"id": f"acct-{name}", "name": name, "clientRole": True}
+
+    def test_webui_keeps_the_account_roles_the_account_api_needs(self):
+        self.add_account_client()
+        self.add("web", "velotime.webui")
+        self.client_mapped[("web", "acct")] = {"manage-account-links": self.client_roles[("acct", "manage-account-links")]}
+        service_clients.ensure_role_scopes(self.api, "token")
+        self.assertEqual(set(self.client_mapped[("web", "acct")]), {"manage-account", "view-profile"})
+        self.assertEqual(set(self.mapped["web"]), {"velotime-admin"})
+        self.assertFalse(self.clients["web"]["fullScopeAllowed"])
+        order = [(method, path.rsplit("/", 1)[-1]) for method, path, _ in self.writes if "web" in path]
+        self.assertLess(order.index(("POST", "acct")), order.index(("PUT", "web")))
+        self.writes.clear()
+        service_clients.ensure_role_scopes(self.api, "token")
+        self.assertEqual(self.writes, [])
+
+    def test_missing_account_role_fails_before_full_scope_changes(self):
+        self.add_account_client()
+        del self.client_roles[("acct", "view-profile")]
         self.add("web", "velotime.webui")
         with self.assertRaises(RuntimeError):
             service_clients.ensure_role_scopes(self.api, "token")

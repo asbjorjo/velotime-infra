@@ -467,7 +467,7 @@ class FluxLayoutTests(unittest.TestCase):
         )
         domains = release["spec"]["values"]["migrationJobs"]["domains"]
         self.assertEqual(set(domains), {
-            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access",
+            "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
         })
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
@@ -497,6 +497,48 @@ class FluxLayoutTests(unittest.TestCase):
         for name in ("module-displays-api", "module-access-api"):
             with self.subTest(api=name):
                 self.assert_module_api_secret(release, name)
+
+    def test_export_api_uses_vault_database_and_strava_credentials(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(release["spec"]["values"]["module-export-api"]["existingSecret"], "module-export-api")
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == "module-export-api"
+        )
+        self.assertEqual(secret["metadata"]["namespace"], release["spec"]["targetNamespace"])
+        spec = secret["spec"]
+        remote_keys = {entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]}
+        self.assertEqual(remote_keys, {
+            "VELOTIMEDB_HOST": "velotime-database-host",
+            "VELOTIMEDB_PORT": "velotime-database-port",
+            "VELOTIMEDB_USER": "velotime-database-user",
+            "VELOTIMEDB_PASSWORD": "velotime-database-password",
+            "VELOTIMEDB_POOL_PORT": "velotime-database-pool-port",
+            "VELOTIMEDB_POOL_NAME": "velotime-database-pool-name",
+            "STRAVA_CLIENT_ID": "keycloak-strava-client-id",
+            "STRAVA_CLIENT_SECRET": "keycloak-strava-client-secret",
+            "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
+            "EXPORT_KEY_RING_KEY": "velotime-export-key-ring-key",
+        })
+        vault = (ROOT / "terraform/keyvault/main.tf").read_text()
+        self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
+        self.assertIn('name         = "velotime-export-key-ring-key"', vault)
+        data = spec["target"]["template"]["data"]
+        self.assertEqual(data["Export__Strava__ClientSecret"], "{{ .STRAVA_CLIENT_SECRET }}")
+        self.assertNotIn("ConnectionStrings__cache", data)
+        self.assertIn("{{ .VELOTIMEDB_POOL_PORT }}", data["ConnectionStrings__velotimedb"])
+        self.assertEqual(release["spec"]["values"]["migrationJobs"]["domains"]["export"],
+                         {"existingSecret": "velotime-migration-database"})
+        for cluster, host in (("development", "development.veloti.me"), ("production", "production.veloti.me")):
+            with self.subTest(cluster=cluster):
+                patch = yaml.safe_load(
+                    (ROOT / f"clusters/{cluster}/applications/velotime/helmrelease-patch.yaml").read_text())
+                self.assertEqual(patch["spec"]["values"]["module-export-api"]["strava"]["redirectUri"],
+                                 f"https://{host}/export/strava/callback")
 
     def assert_module_api_secret(self, release, name):
         self.assertEqual(release["spec"]["values"][name]["existingSecret"], name)
@@ -1301,6 +1343,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
+        "module-export-api",
     )
 
     test_bootstrap_runs_as_velotime_hook_after_migrations = None
@@ -1600,6 +1643,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         values = self.release("velotime")["spec"]["values"]
         expected = {
             "module-access-api": ("192Mi", "512Mi"),
+            "module-export-api": ("192Mi", "512Mi"),
             "module-notifications-api": ("192Mi", "512Mi"),
             "module-profiles-api": ("192Mi", "512Mi"),
             "module-displays-api": ("320Mi", "768Mi"),
