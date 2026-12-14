@@ -98,7 +98,7 @@ class AppClientTests(unittest.TestCase):
         self.assertTrue(self.clients["svc-1"]["serviceAccountsEnabled"])
         self.assertEqual(self.clients["svc-1"]["attributes"], {"keep": "me"})
         self.assertNotIn(("PUT", f"{app_clients.CLIENTS_PATH}/svc-2"), [(m, p) for m, p, _ in self.writes])
-        self.assertEqual(pending, ["velotime.timing.processor", "velotime.users.migration"])
+        self.assertEqual(pending, ["velotime.timing.processor"])
 
     def test_redirect_uris_reject_wildcards_and_values_without_a_scheme(self):
         for value in ("*", "/*", "callback", ":/callback"):

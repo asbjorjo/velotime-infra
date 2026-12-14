@@ -372,8 +372,8 @@ Terraform-managed names without Azure access, and `tests/keyvault_export_test.py
 
 #### Archiving the legacy v1 databases
 
-Before VeloTimer v1 is decommissioned, `scripts/dump-legacy-databases.sh` dumps the two databases
-`Users.Migration` read, using the same `velotimerdb` and `velotimeridentitydb` connection strings:
+Before VeloTimer v1 is decommissioned, `scripts/dump-legacy-databases.sh` dumps the two v1
+databases, using the `velotimerdb` and `velotimeridentitydb` connection strings (hand-set vault secrets):
 
 - `velotimer` (v1 PostgreSQL, passings in `velotimer.passing`): `pg_dump --format=custom`, one
   consistent snapshot, verified with `pg_restore --list` (the `.toc` file next to the dump).
@@ -416,8 +416,8 @@ The VeloTime services' `ConnectionStrings__velotimedb` points at the pool (pool 
 `No Reset On Close=true`, at most 50 client connections per pod: PgBouncer queues them onto the pool's server
 connections), and Keycloak uses `keycloak-pool` with `prepareThreshold=0`, since named server-side
 prepared statements don't survive transaction pooling. Direct connections stay for the schema migration hooks
-(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs, bootstrap
-and users-migration. Code on the pool must keep session state inside a transaction: only
+(`velotime-migration-database` via `migrationJobs.domains.*.existingSecret`), the grant Jobs and bootstrap.
+Code on the pool must keep session state inside a transaction: only
 `pg_advisory_xact_lock`, no session advisory locks, `LISTEN`, temp tables or session `SET`.
 
 Deployments read their Secrets at start, so a changed Secret only takes effect after a restart. That restart is
@@ -488,12 +488,10 @@ API and WebUI ConfigMap, and its `access` migration hook creates the Access sche
 Per-module human admin realm roles are gone: grant platform roles to people on the
 new Admin -> Access page instead (signed in with `velotime-admin`), and keep
 `velotime-admin` only as break-glass. The realm import no longer defines
-`facilities-admin`, `timing-admin`, `statistics-admin` or `displays-admin`, and the
-`velotime-users-migration` composite no longer includes realm roles, but imports
+`facilities-admin`, `timing-admin`, `statistics-admin` or `displays-admin`, but imports
 apply to new realms only. After deploying, in the existing `velotime` realm, delete
 those four realm roles by hand in the Keycloak admin console (this also removes them
-from the `velotime-users-migration` composite and from any user), then re-grant the
-affected administrators on the Access page.
+from any user), then re-grant the affected administrators on the Access page.
 
 The core `terraform/` deployment provisions a per-environment Azure resource group (`velotime-infra-<basename>`) and Key Vault (`velotime-<basename>`), and writes the cache/database host, port, username, and Terraform-generated password into it as `velotime-cache-*`/`velotime-database-*` secrets. It also writes the database service port separately as `velotime-database-admin-port` for the database grant job. It creates a `keycloak` logical database with its own user, then writes those connection values as `keycloak-database-host`, `keycloak-database-port`, `keycloak-database-name`, `keycloak-database-user`, and `keycloak-database-password` — the same secret names the `external-secrets` `azure-keyvault` `ClusterSecretStore` reads from. Database usernames default to `velotime` for cache and application database access and `keycloak` for Keycloak database access. Database passwords are generated inside the Terraform modules and are not passed through GitHub environment secrets. Authentication uses `AZURE_TF_CLIENT_ID`/`AZURE_TENANT_ID`/`AZURE_SUBSCRIPTION_ID` via GitHub Actions OIDC (`ARM_USE_OIDC`); a matching federated credential must exist on that app registration in Azure AD for each environment (issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`). GitHub sends subjects that include the owner and repository IDs, for example `repo:asbjorjo@514378/velotime-infra@1368685034:environment:production`; copy the exact subject from a failed run's `AADSTS700213` error if in doubt, since the older `repo:<owner>/<repo>:environment:<name>` form does not match. The module grants itself `Key Vault Secrets Officer` and grants the existing `AZURE_ESO_OBJECT_ID` principal `Key Vault Secrets User`.
 
@@ -680,7 +678,7 @@ clusters, plus production-only checks. The differences:
 
 - **Hosts.** WebUI at `veloti.me` since the v1 cut-over (`production.veloti.me` serves it too), Keycloak at `auth.veloti.me`, and the
   Statistics API for third-party apps at `api.veloti.me` (Swagger off). The certificate, realm redirect URIs and
-  audience, `oidcAudience`/`oidcAuthority`, and the users-migration secret follow them. external-dns uses
+  audience and `oidcAudience`/`oidcAuthority` follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
 - **`veloti.me` apex.** A zone apex cannot be a CNAME, so Terraform owns the `veloti.me` A record
   (`velotime_apex_ipv4`, the gateway load balancer's IP) and production external-dns skips the bare name with
@@ -697,15 +695,15 @@ clusters, plus production-only checks. The differences:
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
   Terraform does not write, such as the Service Bus connection strings.
-- **Release.** The shared `applications/velotime` and `applications/velotime-migration` bases install the published
-  VeloTime charts from GHCR: `OCIRepository` sources `velotime-chart` and `velotime-migration-chart` (each base's
-  `ocirepository.yaml`) pinned to a stable release tag, and the HelmReleases use `chartRef`. Production takes them as
+- **Release.** The shared `applications/velotime` base installs the published VeloTime chart from GHCR:
+  `OCIRepository` source `velotime-chart` (`ocirepository.yaml`) pinned to a stable release tag, and the HelmRelease
+  uses `chartRef`. Production takes them as
   they are. The chart version is the release version and the chart names that release's images, so there is no
-  `global.image.tag` override. Promote a release with a PR that moves both tags together. List the migrations and
+  `global.image.tag` override. Promote a release with a PR that moves the tag. List the migrations and
   topology changes between the two releases in the PR and say whether it is a maintenance release. The chart
   packages must be public in GHCR (like the images), or the sources need a pull secret. Development overrides this
-  in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmReleases patched back to
-  `./charts/velotime*` from it, and the OCIRepositories deleted.
+  in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmRelease patched back to
+  `./charts/velotime` from it, and the OCIRepository deleted.
 - **Values.** Every HTTP service runs 2 replicas at the chart's resource requests (no 5m CPU trims), the processors
   run 1, and the replay lanes scale from 0 with KEDA (Timing up to 3, Statistics up to 2). (Development runs no replay lane: its topology override
   sends replayed passings to the live `timing` and `statistics` subscriptions.) No seed data: `bootstrap.enabled: false` and no
@@ -834,7 +832,6 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | Client ID | Flow | Vault Secret |
 | --- | --- | --- |
 | `velotime.webui` | Public authorization code with S256 PKCE | None |
-| `velotime.users.migration` | Client credentials | `velotime-migration-users-secret` |
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
 | `velotime.timing.processor` | Client credentials | `velotime-timing-secret` |
 | `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
@@ -843,10 +840,7 @@ The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://development.veloti.me/signout-callback-oidc` redirects, with
 `https://development.veloti.me` as its web origin. Its authority is
 `https://auth.development.veloti.me/realms/velotime`. Implicit and password grants
-are disabled. Processor accounts receive no administrator roles. The migration
-account receives the `velotime-users-migration` composite realm role, combining
-the `realm-management` client's `query-users`/`manage-users` roles; VeloTimer maps
-the role itself to the Timing and Statistics permissions the import needs. These grants do not make ordinary users admins.
+are disabled. Processor accounts receive no administrator roles.
 The `velotime.webui.directory` account receives the `velotime-user-directory` composite realm role
 (`realm-management` `view-users`/`query-users`); the WebUI reads it as `USER_DIRECTORY_CLIENT_SECRET` to show owner
 names and grant access by email, after checking VeloTimer's own access policies.

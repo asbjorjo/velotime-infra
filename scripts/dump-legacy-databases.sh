@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dump the legacy VeloTimer v1 databases for archiving before they are retired.
 #
-# Two databases, the ones Users.Migration read:
+# Two databases, the v1 ones:
 #   velotimer  the v1 PostgreSQL database (connection "velotimerdb", schema
 #              velotimer, passings in velotimer.passing). Dumped with pg_dump
 #              in custom format (-Fc): compressed, one consistent snapshot,
@@ -25,7 +25,7 @@
 #   VELOTIMERDB          the v1 PostgreSQL database
 #   VELOTIMERIDENTITYDB  the v1 Identity database
 # or, with --from-keyvault, from the Key Vault secrets velotimerdb and
-# velotimeridentitydb that the velotime-users-migration ExternalSecret reads.
+# velotimeridentitydb (set by hand).
 # Read them without echoing, for example:
 #   read -rs VELOTIMERDB && export VELOTIMERDB
 #

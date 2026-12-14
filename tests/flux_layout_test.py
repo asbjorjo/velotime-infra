@@ -244,10 +244,6 @@ class FluxLayoutTests(unittest.TestCase):
             {"name": "velotime-bootstrap-secrets"},
             self.components["velotime"][1]["spec"]["dependsOn"],
         )
-        self.assertIn(
-            {"name": "velotime"},
-            self.components["velotime-migration"][1]["spec"]["dependsOn"],
-        )
 
     def test_velotime_fixed_replicas(self):
         resources = self.workloads["velotime"]
@@ -599,7 +595,7 @@ class FluxLayoutTests(unittest.TestCase):
         for removed in ("facilities-admin", "timing-admin", "statistics-admin", "displays-admin"):
             with self.subTest(role=removed):
                 self.assertNotIn(removed, roles)
-        self.assertNotIn("realm", roles["velotime-users-migration"]["composites"])
+        self.assertNotIn("velotime-users-migration", roles)
 
     def test_service_accounts_hold_their_realm_roles(self):
         # VeloTimer maps these realm roles to platform permissions (AccessRealmRoles.ServicePermissions); a service
@@ -614,7 +610,6 @@ class FluxLayoutTests(unittest.TestCase):
         }
         expected = {
             "velotime.statistics.processor": "statistics-processor",
-            "velotime.users.migration": "velotime-users-migration",
         }
         for client, role in expected.items():
             with self.subTest(client=client):
@@ -700,7 +695,7 @@ class FluxLayoutTests(unittest.TestCase):
             if resource["kind"] == "GitRepository" and resource["metadata"]["name"] == "velotime"
         )
         self.assertEqual(source["spec"]["ref"], {"branch": "develop"})
-        for component in ("velotime", "velotime-migration"):
+        for component in ("velotime",):
             with self.subTest(component=component):
                 self.assertFalse([
                     resource for resource in self.workloads[component] if resource["kind"] == "OCIRepository"
@@ -1388,14 +1383,14 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertEqual(instance["spec"]["sync"]["ref"], "refs/heads/main")
 
     def test_production_is_pinned_to_one_release(self):
-        # Production installs the published charts from GHCR, both at the same stable release; the chart version
+        # Production installs the published chart from GHCR at a stable release; the chart version
         # is the release version and the chart names that release's images.
         self.assertFalse([
             resource for resource in self.workloads["velotime-namespace"]
             if resource["kind"] == "GitRepository"
         ])
         tags = set()
-        for component in ("velotime", "velotime-migration"):
+        for component in ("velotime",):
             with self.subTest(component=component):
                 source = next(
                     resource for resource in self.workloads[component]
@@ -1696,9 +1691,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         # The chart's topology from the pinned tag; agents provision their own control subscriptions.
         self.assertNotIn("topics", values.get("messageBusTopology", {}))
         self.assertEqual(values["valkey"]["replicaCount"], 0)
-        migration = self.release("velotime-migration")["spec"]["values"]
-        self.assertNotIn("velotime-agent-legacy", migration)
-        self.assertEqual(migration["global"]["oidcAuthority"], f"https://{self.AUTH_HOST}/")
+        self.assertNotIn("velotime-migration", self.components)
 
     def test_production_serves_the_metrics_api(self):
         self.assertEqual(self.components["metrics-server"][0], "infrastructure")
