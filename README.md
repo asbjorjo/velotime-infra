@@ -544,6 +544,52 @@ apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` 
 Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:
 `tofu -chdir=terraform/identity init -backend=false && tofu -chdir=terraform/identity test`.
 
+### Transactional email (`terraform/email`)
+
+Keycloak (forgot password, email verification), and later the VeloTime services, send mail through
+[Scaleway Transactional Email](https://www.scaleway.com/en/transactional-email-tem/) (TEM): an EU provider (Paris),
+pay as you go (300 emails a month free, then about EUR 0.25 per 1,000), SMTP and a REST API. Azure Communication
+Services Email was ruled out because Microsoft retires it on 30 September 2028.
+
+Setting `email_domain` (a subdomain of `velotime_dns_zone`; development: `mail.development.veloti.me`) makes the module
+create, per environment:
+
+- the Scaleway Project `velotime-<basename>` and the TEM domain in it;
+- in Azure DNS: SPF (TXT on the subdomain), DKIM (TXT `<project id>._domainkey.<subdomain>`), DMARC (TXT
+  `_dmarc.<subdomain>`, `p=none` until reports are clean; `dmarc_policy`), and TEM's blackhole MX. Terraform owns them;
+  external-dns never touches them. Sending from a subdomain keeps SPF off the zone apex;
+- the IAM application `velotime-<basename>-email`, allowed only `TransactionalEmailEmailSmtpCreate` and
+  `TransactionalEmailEmailApiCreate` in that Project, and an API key for it;
+- the vault secrets `velotime-smtp-host` (`smtp.tem.scaleway.com`), `velotime-smtp-port` (587, STARTTLS),
+  `velotime-smtp-username` (the Project ID, TEM's SMTP user), `velotime-smtp-password` (the API key's secret) and
+  `velotime-smtp-from` (`no-reply@<email_domain>`).
+
+Without `email_domain` (production for now) nothing is created and the deployment needs no Scaleway credentials; the
+deploy workflow only exports `SCW_*` when the environment has them, because the provider rejects empty values.
+
+The `keycloak-realm-email` CronJob (development overlay of `keycloak-admin-bootstrap`, `realm_email.py`) reads those
+secrets through its ExternalSecret and writes the realm's SMTP settings (From display name "VeloTime"). Keycloak never
+returns the SMTP password, so it writes them every hour; a rotated key reaches Keycloak within about two hours (External
+Secrets refresh plus the next run). Nothing rotates the key yet; to rotate it, replace
+`module.email.scaleway_iam_api_key.sender[0]` (`-replace`) in a state-backed apply.
+
+One-time setup per environment:
+
+1. In the Scaleway console, create an IAM application for Terraform (for example `velotime-terraform`) with a policy
+   of two rules: Organization level `IAMManager` and `ProjectManager`, and "All current and future Projects"
+   `TransactionalEmailFullAccess`. Generate an API key for it. One application can serve both environments.
+2. On the GitHub environment, add the secrets `SCW_ACCESS_KEY` and `SCW_SECRET_KEY` (that API key) and the variable
+   `SCW_DEFAULT_ORGANIZATION_ID`. Do this before merging a change that sets `email_domain`, or the apply fails.
+3. After the apply, TEM checks the DNS records by itself; the domain shows as verified in the console (Transactional
+   Email, Domains) once it has. Check that before testing.
+4. Run the CronJob once instead of waiting for minute 23:
+   `kubectl -n keycloak create job --from=cronjob/keycloak-realm-email realm-email-now`, then try "Forgot password?"
+   on the sign-in page.
+
+Production: add the GitHub secrets and variable on `production`, set `email_domain = "mail.veloti.me"` in
+`production.tfvars`, and move `realm-email.yaml` from the development overlay into the base. The module's tests run from
+its directory: `tofu -chdir=terraform/email init -backend=false && tofu -chdir=terraform/email test`.
+
 ## Flux CD Bootstrap
 
 The `flux-bootstrap/` root module is a separate Terraform deployment from `terraform/`, with its
