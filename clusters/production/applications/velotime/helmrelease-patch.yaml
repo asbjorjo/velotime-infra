@@ -68,6 +68,13 @@ spec:
       # docs/agent-remote-configuration-plan.md, section 1). In-cluster codes use the chart's http://module-timing-api/.
       agents:
         enrollmentApiUrl: https://api.veloti.me/
+      # Ownership events through the Keycloak-brokered managed identity (VeloTimer docs/azure-workload-identity-plan.md).
+      # Client and tenant IDs come from the Secret (velotime-secrets patch). The agent-token-* SAS rules stay: the API
+      # signs agents' tokens with them.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-api
+        serviceBusNamespace: velotime-production.servicebus.windows.net
       # External timing agents (X2/P3 decoder PCs) enroll and fetch Service Bus tokens on the API host. Only the
       # agent endpoints are exposed; the rest of the Timing API stays in-cluster. The chart default parentRef
       # ("gateway" in the release namespace) attaches nowhere, which answered enrollment with 404.
@@ -90,6 +97,11 @@ spec:
           memory: 320Mi
         limits:
           memory: 768Mi
+      # Course configuration events through the Keycloak-brokered managed identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.facilities-api
+        serviceBusNamespace: velotime-production.servicebus.windows.net
       openApi:
         enabled: false
       httpRoute:
@@ -165,6 +177,12 @@ spec:
           memory: 256Mi
         limits:
           memory: 512Mi
+      # Service Bus, including the agent subscription reconciler (Data Owner), through the managed identity. The replay
+      # lane runs as the processor's ServiceAccount and uses the same identity.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.timing-processor
+        serviceBusNamespace: velotime-production.servicebus.windows.net
       replay:
         autoscaling:
           enabled: true
@@ -185,6 +203,18 @@ spec:
           memory: 384Mi
         limits:
           memory: 768Mi
+      # Service Bus through the Keycloak-brokered managed identity, and Keycloak API tokens from the pod's service account
+      # token instead of the client secret. One Keycloak client for both (Keycloak binds a ServiceAccount to one client):
+      # API calls ask for the velotime scope, the Azure exchange for velotime.azure.statistics-processor. The replay
+      # lane runs as the processor's ServiceAccount and uses the same identities.
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.statistics.processor
+        keycloakScope: velotime.azure.statistics-processor
+        serviceBusNamespace: velotime-production.servicebus.windows.net
       replay:
         autoscaling:
           enabled: true
@@ -199,6 +229,9 @@ spec:
             memory: 1Gi
     webui:
       replicaCount: 2
+      # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
+      keycloakIdentity:
+        enabled: true
       # Blazor Server circuits keep per-user state, so the WebUI gets the most headroom.
       resources:
         requests:
@@ -223,6 +256,12 @@ spec:
     # Production gets no seed data.
     bootstrap:
       enabled: false
-    # No messageBusTopology override: production uses the chart's topology from the pinned tag, so a promotion
-    # carries its own subscriptions and rules. The Timing processor owns the per-agent velotime-agent-control
-    # subscriptions (it has the management connection).
+    # No topics override: production uses the chart's topology from the pinned tag, so a promotion carries its own
+    # subscriptions and rules. The Timing processor owns the per-agent velotime-agent-control subscriptions (Data Owner).
+    messageBusTopology:
+      # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
+      # velotime-messagebus-management Secret.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.messagebus-topology
+        serviceBusNamespace: velotime-production.servicebus.windows.net
