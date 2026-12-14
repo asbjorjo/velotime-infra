@@ -161,17 +161,10 @@ spec:
             - development.skati.me
     valkey:
       replicaCount: 0
-    # Session export runs in development only until a stable VeloTime release has the Export service; production's
-    # pinned chart has no module-export-api subchart and its schema rejects an export migration domain. Move these
-    # values (and the module-export-api ExternalSecret) to the base when production moves to such a release.
     # Strava sends riders back here after they connect (the app's callback domain field is informational).
     module-export-api:
-      existingSecret: module-export-api
       strava:
         redirectUri: https://development.veloti.me/export/strava/callback
-    migrationJobs:
-      domains:
-        export: {existingSecret: velotime-migration-database}
     messageBusTopology:
       # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
       # velotime-messagebus-management Secret. Needs a VeloTime chart with messageBusTopology.azureIdentity: older
