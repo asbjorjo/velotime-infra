@@ -62,12 +62,11 @@ run "seed_keycloak_secrets" {
     condition = toset([for secret in azurerm_key_vault_secret.keycloak_client : secret.name]) == toset([
       "keycloak-bootstrap-admin-client-secret",
       "keycloak-operator-client-secret",
-      "velotime-export-api-secret",
       "velotime-statistics-secret",
       "velotime-timing-secret",
       "velotime-webui-directory-secret",
     ])
-    error_message = "The vault must contain exactly the six credentials consumed by External Secrets."
+    error_message = "The vault must contain exactly the five credentials consumed by External Secrets."
   }
 
   assert {

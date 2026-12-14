@@ -40,8 +40,8 @@ class FluxLayoutTests(unittest.TestCase):
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
-    # The Export API's auto-export credentials: development uses the pod identity for Keycloak and Service Bus,
-    # production the client secret and SAS connection string.
+    # The Export API's Service Bus credentials: development uses its managed identity, production (for now) the SAS
+    # connection string. Keycloak always uses the pod's service account token.
     EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = False
     # The Timing processor calls no VeloTime API since VeloTime 2.9.0, so development dropped its Keycloak client.
@@ -543,10 +543,9 @@ class FluxLayoutTests(unittest.TestCase):
                 "AzureIdentity__TenantId": "velotime-azure-tenant-id",
             } if self.EXPORT_POD_IDENTITY else {
                 "ConnectionStrings__MessageBus": "velotime-messagebus",
-                "CLIENT_SECRET": "velotime-export-api-secret",
             }),
         })
-        self.assertIn('"velotime-export-api-secret"', (ROOT / "terraform/keyvault/main.tf").read_text())
+        self.assertNotIn("CLIENT_SECRET", spec["target"]["template"]["data"])
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
         self.assertIn('name         = "velotime-export-key-ring-key"', vault)

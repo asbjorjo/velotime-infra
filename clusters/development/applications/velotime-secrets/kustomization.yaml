@@ -67,7 +67,3 @@ patches:
     target:
       kind: ExternalSecret
       name: module-timing-processor
-  - path: keycloak-identity/module-export-api.yaml
-    target:
-      kind: ExternalSecret
-      name: module-export-api

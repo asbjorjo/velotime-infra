@@ -43,7 +43,6 @@ resource "random_password" "keycloak_client" {
   for_each = toset([
     "keycloak-bootstrap-admin-client-secret",
     "keycloak-operator-client-secret",
-    "velotime-export-api-secret",
     "velotime-statistics-secret",
     "velotime-timing-secret",
     "velotime-webui-directory-secret",

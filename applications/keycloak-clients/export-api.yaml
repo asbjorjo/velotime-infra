@@ -11,11 +11,11 @@ spec:
     enabled: true
     loginFlows:
       - SERVICE_ACCOUNT
+    # No secret: the Export API signs in with its pod's service account token in every environment (VeloTimer
+    # docs/azure-workload-identity-plan.md, "Keycloak service clients"). The keycloak-app-clients CronJob
+    # (VELOTIME_SERVICE_CLIENT_ACCOUNTS) binds the client to ServiceAccount velotime-module-export-api.
     auth:
-      method: client-secret
-      secretRef:
-        name: keycloak-realm-client-secrets
-        key: export-api
+      method: federated-jwt
     # Auto-export (VeloTimer docs/session-export-plan.md, phase 3) reads riders' closed sessions from Statistics
     # (statistics.sessions.export) and sends reconnect notices (notifications.send); VeloTime maps both from this role.
     serviceAccountRoles:
