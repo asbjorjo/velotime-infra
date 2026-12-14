@@ -27,8 +27,26 @@ variable "client_secret_vault_secret_id" {
   type        = string
 }
 
+variable "github_owner" {
+  default     = "asbjorjo"
+  description = "Owner of the repository whose DNS secret rotation workflow signs in as the rotation identity."
+  type        = string
+}
+
+variable "github_owner_id" {
+  default     = 514378
+  description = "Immutable numeric ID of github_owner (GitHub's immutable OIDC subject)."
+  type        = number
+}
+
 variable "github_repository" {
-  default     = "asbjorjo/velotime-infra"
+  default     = "velotime-infra"
   description = "Repository whose DNS secret rotation workflow signs in as the rotation identity."
   type        = string
+}
+
+variable "github_repository_id" {
+  default     = 1368685034
+  description = "Immutable numeric ID of github_repository (GitHub's immutable OIDC subject)."
+  type        = number
 }
