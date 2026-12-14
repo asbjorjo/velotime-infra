@@ -529,7 +529,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn("{{ .VELOTIMEDB_POOL_PORT }}", data["ConnectionStrings__velotimedb"])
         self.assertEqual(release["spec"]["values"]["migrationJobs"]["domains"]["export"],
                          {"existingSecret": "velotime-migration-database"})
-        for cluster, host in (("development", "development.veloti.me"), ("production", "production.veloti.me")):
+        for cluster, host in (("development", "development.veloti.me"), ("production", "veloti.me")):
             with self.subTest(cluster=cluster):
                 patch = yaml.safe_load(
                     (ROOT / f"clusters/{cluster}/applications/velotime/helmrelease-patch.yaml").read_text())
