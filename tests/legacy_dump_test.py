@@ -19,7 +19,7 @@ def dry_run(*targets, **env):
 
 
 class LegacyDumpTest(unittest.TestCase):
-    """The dump script must read the ADO.NET connection strings the v1 apps and Users.Migration used."""
+    """The dump script must read the ADO.NET connection strings the v1 apps used."""
 
     def test_npgsql_connection_string_maps_to_libpq(self):
         result = dry_run(

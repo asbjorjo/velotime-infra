@@ -5,7 +5,7 @@ metadata:
   namespace: flux-system
 spec:
   # Development follows VeloTimer's develop branch (called v2 until the 2.1.0 cutover) instead of the published
-  # charts the base pins; applications/velotime and applications/velotime-migration install from this source.
+  # charts the base pins; applications/velotime installs from this source.
   interval: 5m
   url: https://github.com/asbjorjo/velotimer.git
   ref:

@@ -22,7 +22,6 @@ CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
 SERVICE_CLIENT_IDS = (
     "velotime.statistics.processor",
     "velotime.timing.processor",
-    "velotime.users.migration",
     "velotime.webui.directory",
 )
 

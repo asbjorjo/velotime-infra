@@ -47,14 +47,6 @@ spec:
                 - query-users
         - name: statistics-processor
           description: Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)
-        - name: velotime-users-migration
-          description: Import users and their timing and statistics records
-          composite: true
-          composites:
-            client:
-              realm-management:
-                - query-users
-                - manage-users
     defaultDefaultClientScopes:
       - profile
       - email

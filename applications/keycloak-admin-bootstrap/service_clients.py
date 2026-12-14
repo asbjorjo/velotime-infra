@@ -16,7 +16,6 @@ ROLES_PATH = f"/admin/realms/{REALM}/roles"
 CLIENT_ROLE_SCOPES = {
     "velotime.statistics.processor": ("statistics-processor",),
     "velotime.timing.processor": (),
-    "velotime.users.migration": ("velotime-users-migration",),
     "velotime.webui.directory": ("velotime-user-directory",),
     # Sign-in clients: VeloTime reads only the platform administrator role from realm_access; the rest comes from
     # the Access module.
