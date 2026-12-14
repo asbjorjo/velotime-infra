@@ -1519,11 +1519,22 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         }
         self.assertEqual(
             secrets[("cert-manager", "cert-manager-azure-dns")],
-            {"client-secret": "external-dns-azure-client-secret"},
+            {"client-secret": "velotime-dns-azure-client-secret"},
         )
         variables = secrets[("flux-system", "cert-manager-azure-dns-vars")]
         for field in ("tenantID", "subscriptionID", "resourceGroupName", "clientID"):
             self.assertIn(azure[field][2:-1], variables)
+
+    def test_external_dns_reads_rotated_terraform_credentials(self):
+        (secret,) = [
+            resource for resource in self.workloads["external-dns-secrets"] if resource["kind"] == "ExternalSecret"
+        ]
+        self.assertTrue(all(entry["remoteRef"]["key"].startswith("velotime-dns-azure-") for entry in secret["spec"]["data"]))
+        release = next(
+            resource for resource in self.workloads["external-dns"] if resource["kind"] == "HelmRelease"
+        )
+        # external-dns reads azure.json only at startup, so a rotated client secret needs a restart.
+        self.assertEqual(release["spec"]["values"]["deploymentAnnotations"], {"reloader.stakater.com/auto": "true"})
 
     def test_production_redirects_www_to_the_apex(self):
         route = next(
