@@ -23,8 +23,8 @@ spec:
     global:
       image:
         repository: ghcr.io/asbjorjo/
-      imagePullSecrets:
-        - name: ghcr
+      # The GHCR images are public. An empty list overrides the chart's default `ghcr` pull secret.
+      imagePullSecrets: []
     module-facilities-api:
       existingSecret: module-facilities-api
     module-profiles-api:
