@@ -1,0 +1,21 @@
+# Managed identity for the Export API's Service Bus connection (auto-export reads velotime-statistics; VeloTimer
+# docs/azure-workload-identity-plan.md), written to the vault by terraform/identity. Apply Terraform first: a missing
+# vault key stops this Secret's refresh.
+- op: add
+  path: /spec/target/template/data/AzureIdentity__ClientId
+  value: "{{ .AzureIdentity__ClientId }}"
+- op: add
+  path: /spec/target/template/data/AzureIdentity__TenantId
+  value: "{{ .AzureIdentity__TenantId }}"
+- op: add
+  path: /spec/data/-
+  value:
+    secretKey: AzureIdentity__ClientId
+    remoteRef:
+      key: velotime-azure-export-api-client-id
+- op: add
+  path: /spec/data/-
+  value:
+    secretKey: AzureIdentity__TenantId
+    remoteRef:
+      key: velotime-azure-tenant-id

@@ -40,6 +40,9 @@ class FluxLayoutTests(unittest.TestCase):
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
+    # The Export API's Service Bus credentials: development uses its managed identity, production (for now) the SAS
+    # connection string. Keycloak always uses the pod's service account token.
+    EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = False
     # The Timing processor calls no VeloTime API since VeloTime 2.9.0, so development dropped its Keycloak client.
     TIMING_PROCESSOR_CLIENT = False
@@ -562,7 +565,14 @@ class FluxLayoutTests(unittest.TestCase):
             "STRAVA_CLIENT_SECRET": "keycloak-strava-client-secret",
             "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
             "EXPORT_KEY_RING_KEY": "velotime-export-key-ring-key",
+            **({
+                "AzureIdentity__ClientId": "velotime-azure-export-api-client-id",
+                "AzureIdentity__TenantId": "velotime-azure-tenant-id",
+            } if self.EXPORT_POD_IDENTITY else {
+                "ConnectionStrings__MessageBus": "velotime-messagebus",
+            }),
         })
+        self.assertNotIn("CLIENT_SECRET", spec["target"]["template"]["data"])
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
         self.assertIn('name         = "velotime-export-key-ring-key"', vault)
@@ -653,6 +663,7 @@ class FluxLayoutTests(unittest.TestCase):
         }
         expected = {
             "velotime.statistics.processor": "statistics-processor",
+            "velotime.export.api": "export-api",
         }
         for client, role in expected.items():
             with self.subTest(client=client):
@@ -1373,6 +1384,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     AUTH_HOST = "auth.veloti.me"
     MESSAGEBUS_SAS = True
     STATISTICS_CLIENT_SECRET = True
+    EXPORT_POD_IDENTITY = False
     USER_DIRECTORY_CLIENT_SECRET = True
     TIMING_PROCESSOR_CLIENT = True
     STANDALONE_COLLECTORS = (

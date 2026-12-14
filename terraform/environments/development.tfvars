@@ -39,6 +39,11 @@ azure_federated_identities = {
     subject          = "velotime.azure.timing-api"
     servicebus_roles = ["Azure Service Bus Data Sender"]
   }
+  # Auto-export: receives RidingSessionChangedV1 from velotime-statistics (subscription export).
+  export-api = {
+    subject          = "velotime.azure.export-api"
+    servicebus_roles = ["Azure Service Bus Data Receiver"]
+  }
   facilities-api = {
     subject          = "velotime.azure.facilities-api"
     servicebus_roles = ["Azure Service Bus Data Sender"]

@@ -165,6 +165,18 @@ spec:
     module-export-api:
       strava:
         redirectUri: https://development.veloti.me/export/strava/callback
+      # Auto-export (VeloTimer docs/session-export-plan.md, phase 3), set up like the Statistics processor: one Keycloak
+      # client (velotime.export.api) bound to the pod's ServiceAccount asks for the velotime scope on API calls and
+      # velotime.azure.export-api for the Service Bus exchange. Client and tenant IDs come from the Secret.
+      # Needs a VeloTime chart with module-export-api keycloakIdentity/azureIdentity (older charts ignore them).
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.export.api
+        keycloakScope: velotime.azure.export-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
     messageBusTopology:
       # The hook job manages topology through its managed identity (Data Owner); client and tenant IDs come from the
       # velotime-messagebus-management Secret. Needs a VeloTime chart with messageBusTopology.azureIdentity: older
@@ -218,3 +230,11 @@ spec:
                   sqlFilter: MessageName = 'CourseConfigChangedV1'
                 - name: FacilitySportChangedV1
                   sqlFilter: MessageName = 'FacilitySportChangedV1'
+        # Riding session changes for auto-export (VeloTimer docs/session-export-plan.md, phase 3).
+        - name: velotime-statistics
+          subscriptions:
+            - name: export
+              requiresSession: false
+              rules:
+                - name: RidingSessionChangedV1
+                  sqlFilter: MessageName = 'RidingSessionChangedV1'
