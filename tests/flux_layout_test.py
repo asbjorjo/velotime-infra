@@ -43,8 +43,6 @@ class FluxLayoutTests(unittest.TestCase):
     USER_DIRECTORY_CLIENT_SECRET = False
     # The Timing processor calls no VeloTime API since VeloTime 2.9.0, so development dropped its Keycloak client.
     TIMING_PROCESSOR_CLIENT = False
-    # Keycloak sends realm email through Scaleway TEM (terraform/email, email_domain in development.tfvars).
-    REALM_EMAIL = True
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
     # Other production-only root Kustomizations with no dependants.
@@ -348,10 +346,8 @@ class FluxLayoutTests(unittest.TestCase):
     def test_realm_email_reads_the_terraform_smtp_secrets(self):
         resources = self.workloads["keycloak-admin-bootstrap"]
         names = {(resource["kind"], resource["metadata"]["name"]) for resource in resources}
-        self.assertEqual(self.REALM_EMAIL, ("CronJob", "keycloak-realm-email") in names)
-        self.assertEqual(self.REALM_EMAIL, ("ExternalSecret", "keycloak-realm-email") in names)
-        if not self.REALM_EMAIL:
-            return
+        self.assertIn(("CronJob", "keycloak-realm-email"), names)
+        self.assertIn(("ExternalSecret", "keycloak-realm-email"), names)
         secret = next(
             resource for resource in resources
             if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "keycloak-realm-email"
@@ -1379,7 +1375,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     STATISTICS_CLIENT_SECRET = True
     USER_DIRECTORY_CLIENT_SECRET = True
     TIMING_PROCESSOR_CLIENT = True
-    REALM_EMAIL = False
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )

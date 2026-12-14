@@ -551,7 +551,8 @@ Keycloak (forgot password, email verification), and later the VeloTime services,
 pay as you go (300 emails a month free, then about EUR 0.25 per 1,000), SMTP and a REST API. Azure Communication
 Services Email was ruled out because Microsoft retires it on 30 September 2028.
 
-Setting `email_domain` (a subdomain of `velotime_dns_zone`; development: `mail.development.veloti.me`) makes the module
+Setting `email_domain` (a subdomain of `velotime_dns_zone`; development: `mail.development.veloti.me`, production:
+`mail.veloti.me`) makes the module
 create, per environment:
 
 - the Scaleway Project `velotime-<basename>`, subscribed to TEM's pay-as-you-go Essential offer (an API call from
@@ -566,10 +567,11 @@ create, per environment:
   `velotime-smtp-username` (the Project ID, TEM's SMTP user), `velotime-smtp-password` (the API key's secret) and
   `velotime-smtp-from` (`no-reply@<email_domain>`).
 
-Without `email_domain` (production for now) nothing is created and the deployment needs no Scaleway credentials; the
-deploy workflow only exports `SCW_*` when the environment has them, because the provider rejects empty values.
+Without `email_domain` nothing is created and the deployment needs no Scaleway credentials; the deploy workflow only
+exports `SCW_*` when the environment has them, because the provider rejects empty values. Both environments set it,
+because the `keycloak-realm-email` job below runs in both and its ExternalSecret needs the vault secrets.
 
-The `keycloak-realm-email` CronJob (development overlay of `keycloak-admin-bootstrap`, `realm_email.py`) reads those
+The `keycloak-realm-email` CronJob (`keycloak-admin-bootstrap`, `realm_email.py`) reads those
 secrets through its ExternalSecret and writes the realm's SMTP settings (From display name "VeloTime"). Keycloak never
 returns the SMTP password, so it writes them every hour; a rotated key reaches Keycloak within about two hours (External
 Secrets refresh plus the next run). Nothing rotates the key yet; to rotate it, replace
@@ -588,9 +590,8 @@ One-time setup per environment:
    `kubectl -n keycloak create job --from=cronjob/keycloak-realm-email realm-email-now`, then try "Forgot password?"
    on the sign-in page.
 
-Production: add the GitHub secrets and variable on `production`, set `email_domain = "mail.veloti.me"` in
-`production.tfvars`, and move `realm-email.yaml` from the development overlay into the base. The module's tests run from
-its directory: `tofu -chdir=terraform/email init -backend=false && tofu -chdir=terraform/email test`.
+Until the production apply has written the vault secrets, production's `keycloak-admin-bootstrap` Kustomization waits on
+the ExternalSecret; the other Keycloak jobs keep running. The module's tests run from its directory: `tofu -chdir=terraform/email init -backend=false && tofu -chdir=terraform/email test`.
 
 ## Flux CD Bootstrap
 

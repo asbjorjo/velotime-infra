@@ -6,6 +6,7 @@ resources:
   - social-logins.yaml
   - app-clients.yaml
   - realm-settings.yaml
+  - realm-email.yaml
   - azure-federation.yaml
 configMapGenerator:
   - name: keycloak-admin-bootstrap
