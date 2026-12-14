@@ -217,3 +217,9 @@ variable "azure_federated_identities" {
     servicebus_roles = list(string)
   }))
 }
+
+variable "email_domain" {
+  default     = ""
+  description = "Transactional email sending domain under velotime_dns_zone (terraform/email, Scaleway TEM); empty sends no email and needs no Scaleway credentials."
+  type        = string
+}

@@ -65,6 +65,22 @@ jobs:
           tofu_version: "1.12.5"
           tofu_wrapper: false
 
+      # Scaleway credentials for terraform/email, exported only when the environment has them: the provider rejects
+      # empty SCW_* variables, and an environment without email_domain needs none.
+      - name: Scaleway Credentials
+        env:
+          ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+        run: |
+          if [ -n "$ACCESS_KEY" ]; then
+            {
+              echo "SCW_ACCESS_KEY=$ACCESS_KEY"
+              echo "SCW_SECRET_KEY=$SECRET_KEY"
+              echo "SCW_DEFAULT_ORGANIZATION_ID=$ORGANIZATION_ID"
+            } >> "$GITHUB_ENV"
+          fi
+
       - name: OpenTofu Init
         run: |
           tofu -chdir=terraform init -input=false \
@@ -174,6 +190,22 @@ jobs:
             --endpoint-url "$BACKEND_ENDPOINT" --region "$BACKEND_REGION" --only-show-errors
 
       # The plan job's lock file pins the same provider builds the plan used.
+      # Scaleway credentials for terraform/email, exported only when the environment has them: the provider rejects
+      # empty SCW_* variables, and an environment without email_domain needs none.
+      - name: Scaleway Credentials
+        env:
+          ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+          SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+        run: |
+          if [ -n "$ACCESS_KEY" ]; then
+            {
+              echo "SCW_ACCESS_KEY=$ACCESS_KEY"
+              echo "SCW_SECRET_KEY=$SECRET_KEY"
+              echo "SCW_DEFAULT_ORGANIZATION_ID=$ORGANIZATION_ID"
+            } >> "$GITHUB_ENV"
+          fi
+
       - name: OpenTofu Init
         run: |
           tofu -chdir=terraform init -input=false -lockfile=readonly \

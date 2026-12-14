@@ -14,5 +14,6 @@ configMapGenerator:
       - social_logins.py
       - app_clients.py
       - realm_settings.py
+      - realm_email.py
       - azure_federation.py
       - service_clients.py
