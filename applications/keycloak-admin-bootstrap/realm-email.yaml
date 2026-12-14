@@ -1,6 +1,6 @@
 # Realm email (forgot password, verification) through Scaleway Transactional Email (realm_email.py). Terraform
-# terraform/email writes the velotime-smtp-* vault secrets for environments that set email_domain; development sends
-# from no-reply@mail.development.veloti.me. Move this to the base once production sets email_domain.
+# terraform/email writes the velotime-smtp-* vault secrets for every environment that sets email_domain, which each
+# environment running this must (the From address is no-reply@<email_domain>).
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:

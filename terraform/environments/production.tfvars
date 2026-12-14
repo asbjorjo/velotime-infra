@@ -31,3 +31,7 @@ cluster_replay_node_plan = "STARTER-4xCPU-8GB"
 cluster_node_groups = {
   main = { plan = "STARTER-2xCPU-8GB", count = 3 }
 }
+
+# Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.veloti.me. Keycloak reads the
+# velotime-smtp-* vault secrets (keycloak-realm-email in keycloak-admin-bootstrap).
+email_domain = "mail.veloti.me"

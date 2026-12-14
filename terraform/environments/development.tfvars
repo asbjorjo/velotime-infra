@@ -51,5 +51,5 @@ azure_federated_identities = {
 }
 
 # Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.development.veloti.me. Keycloak reads
-# the velotime-smtp-* vault secrets (keycloak-realm-email in the development overlay).
+# the velotime-smtp-* vault secrets (keycloak-realm-email in keycloak-admin-bootstrap).
 email_domain = "mail.development.veloti.me"
