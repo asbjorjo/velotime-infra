@@ -824,7 +824,7 @@ preserved alongside `velotime:all`; the shared scope supplies the exact API audi
 when a service requests a token without specifying scopes.
 
 [`keycloak-clients`](applications/keycloak-clients/kustomization.yaml)
-manages the three service clients separately using the operator's
+manages the service clients separately using the operator's
 `KeycloakOIDCClient` v2alpha1 API.
 The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 **experimental** `client-admin-api:v2` feature, enabled in the Keycloak CR.
@@ -835,6 +835,7 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
 | `velotime.timing.processor` | Client credentials, production only (unused since VeloTime 2.9.0; development deletes it) | `velotime-timing-secret` |
 | `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
+| `velotime.export.api` | Client credentials (development: the pod's service account token) | `velotime-export-api-secret` |
 
 The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://development.veloti.me/signout-callback-oidc` redirects, with

@@ -19,6 +19,10 @@ patches:
     target:
       kind: ExternalSecret
       name: module-facilities-api
+  - path: export-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-export-api
   - path: messagebus-topology-azure-identity-patch.yaml
     target:
       kind: ExternalSecret
@@ -43,6 +47,10 @@ patches:
     target:
       kind: ExternalSecret
       name: module-timing-processor
+  - path: messagebus-sas/module-export-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-export-api
   - path: messagebus-sas/velotime-messagebus-management.yaml
     target:
       kind: ExternalSecret
@@ -59,3 +67,7 @@ patches:
     target:
       kind: ExternalSecret
       name: module-timing-processor
+  - path: keycloak-identity/module-export-api.yaml
+    target:
+      kind: ExternalSecret
+      name: module-export-api

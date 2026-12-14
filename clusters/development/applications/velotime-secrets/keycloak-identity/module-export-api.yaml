@@ -1,0 +1,10 @@
+# The Export API's Keycloak client (velotime.export.api) authenticates with the pod's service account token (VeloTimer
+# docs/azure-workload-identity-plan.md, "Keycloak service clients"), so this Secret drops its client secret. Applied
+# after messagebus-sas/module-export-api.yaml; the test ops fail the build if the base list moves.
+- op: test
+  path: /spec/data/10/secretKey
+  value: CLIENT_SECRET
+- op: remove
+  path: /spec/data/10
+- op: remove
+  path: /spec/target/template/data/CLIENT_SECRET
