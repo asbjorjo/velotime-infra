@@ -27,7 +27,7 @@
 ## Safety and Secrets
 
 - Never commit state, `.env` files, kubeconfigs, credentials, or generated `.terraform` contents; see `.gitignore`.
-- Treat `TF_VAR_*`, provider credentials, SSH keys, IP filters, database credentials, and `FLUX_GIT_TOKEN` as sensitive. Do not print or hard-code them.
+- Treat `TF_VAR_*`, provider credentials, SSH keys, IP filters, and database credentials as sensitive. Do not print or hard-code them.
 - Keep `store_kubeconfig = false` in `terraform/`. Only set it to `true` if the user explicitly requests it, the output path is covered by `.gitignore`, and the change is confined to a local-only (non-CI) configuration.
 - Do not change the backend state key or migrate state without an explicit, reviewed operational plan.
 
