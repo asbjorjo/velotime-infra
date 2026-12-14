@@ -49,3 +49,7 @@ azure_federated_identities = {
     servicebus_roles = ["Azure Service Bus Data Owner"]
   }
 }
+
+# Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.development.veloti.me. Keycloak reads
+# the velotime-smtp-* vault secrets (keycloak-realm-email in the development overlay).
+email_domain = "mail.development.veloti.me"

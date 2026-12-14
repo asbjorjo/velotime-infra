@@ -159,6 +159,18 @@ module "identity" {
   identities              = var.azure_federated_identities
 }
 
+# Transactional email from our own domain through Scaleway TEM (password resets and verification from Keycloak first).
+# Off unless the environment sets email_domain.
+module "email" {
+  source = "./email"
+
+  basename                = var.basename
+  domain                  = var.email_domain
+  dns_zone                = var.velotime_dns_zone
+  dns_resource_group_name = var.dns_resource_group_name
+  key_vault_id            = module.keyvault.vault_id
+}
+
 # The skating host's apex record (VeloTimer docs/multi-sport-plan.md). A zone apex cannot be a CNAME and external-dns
 # reads target overrides only from the Gateway, so production external-dns leaves skati.me out and this A record points
 # it at the gateway load balancer's IP. The zone was created by hand; Terraform only manages this record. Unset
