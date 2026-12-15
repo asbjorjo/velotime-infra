@@ -21,13 +21,15 @@ mock_provider "azurerm" {
 
   mock_resource "azurerm_container_registry_scope_map" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.ContainerRegistry/registries/velotimetestagents/scopeMaps/agents-push"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.ContainerRegistry/registries/velotimetestagents/scopeMaps/agents-pull"
     }
   }
 
-  mock_resource "azurerm_container_registry_token" {
+  mock_resource "azurerm_user_assigned_identity" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.ContainerRegistry/registries/velotimetestagents/tokens/ci-push"
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/velotime-agents-push"
+      principal_id = "00000000-0000-0000-0000-000000000010"
+      client_id    = "00000000-0000-0000-0000-000000000011"
     }
   }
 
@@ -138,14 +140,15 @@ run "other_environments_use_the_shared_registry_with_their_own_prefix" {
   variables {
     enabled                    = true
     token_prefix               = "agent-dev-"
+    push_repositories          = { "VeloTime.X2" = { github_repository_id = 1001, repository = "agents/velotime-agent-x2" } }
     assign_login_manager       = true
     login_manager_principal_id = "00000000-0000-0000-0000-000000000007"
   }
 
   assert {
     condition = (length(azurerm_container_registry.agents) == 0 && length(azurerm_container_registry_scope_map.pull) == 0
-    && length(azurerm_container_registry_token.push) == 0 && length(azurerm_key_vault_secret.push_password) == 0)
-    error_message = "Only the owning environment creates the registry, its scope maps and the CI push token."
+    && length(azurerm_user_assigned_identity.push) == 0 && length(azurerm_role_assignment.push) == 0)
+    error_message = "Only the owning environment creates the registry, its scope map and the CI push identities."
   }
 
   assert {
@@ -177,6 +180,7 @@ run "other_environments_wait_for_the_registry_without_failing" {
   variables {
     enabled                    = true
     token_prefix               = "agent-dev-"
+    push_repositories          = { "VeloTime.X2" = { github_repository_id = 1001, repository = "agents/velotime-agent-x2" } }
     assign_login_manager       = true
     login_manager_principal_id = "00000000-0000-0000-0000-000000000007"
   }
@@ -201,4 +205,46 @@ run "rejects_prefixes_that_overflow_token_names" {
   }
 
   expect_failures = [var.token_prefix]
+}
+
+run "ci_push_identities_push_only_their_own_image_through_github_oidc" {
+  command = plan
+
+  variables {
+    enabled       = true
+    owner         = true
+    registry_name = "velotimetestagents"
+    push_repositories = {
+      "VeloTime.X2" = { github_repository_id = 1001, repository = "agents/velotime-agent-x2" }
+      "VeloTime.P3" = { github_repository_id = 1002, repository = "agents/velotime-agent-p3" }
+    }
+  }
+
+  assert {
+    condition     = azurerm_container_registry.agents[0].role_assignment_mode == "AbacRepositoryPermissions"
+    error_message = "Repository conditions need the ABAC role assignment mode."
+  }
+
+  assert {
+    condition     = azurerm_user_assigned_identity.push["VeloTime.X2"].name == "velotime-agents-push-velotime-x2"
+    error_message = "One identity per agent repository, named after it."
+  }
+
+  assert {
+    condition     = azurerm_federated_identity_credential.push["VeloTime.P3"].subject == "repo:asbjorjo@514378/VeloTime.P3@1002:environment:agent-images"
+    error_message = "Each identity trusts only its repository's agent-images environment, by GitHub's immutable subject."
+  }
+
+  assert {
+    condition = alltrue([for name, assignment in azurerm_role_assignment.push :
+      assignment.role_definition_name == "Container Registry Repository Writer"
+      && strcontains(assignment.condition, "StringEqualsIgnoreCase '${name == "VeloTime.X2" ? "agents/velotime-agent-x2" : "agents/velotime-agent-p3"}'")
+    && length(regexall("ActionMatches", assignment.condition)) == 4])
+    error_message = "Each identity may read and write only its own image repository, with every data action of the role conditioned."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.push) == 2 && length(azurerm_federated_identity_credential.push) == 2
+    error_message = "Both agent repositories get a credential and a role."
+  }
 }

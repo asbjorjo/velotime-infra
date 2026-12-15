@@ -14,3 +14,8 @@ output "dns_rotation_client_id" {
 output "dns_rotation_principal_id" {
   value = module.dns_identity.rotation_principal_id
 }
+
+# AZURE_CLIENT_ID for each agent repository's push job (production only).
+output "agent_registry_push_client_ids" {
+  value = module.agent_registry.push_client_ids
+}
