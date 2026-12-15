@@ -187,7 +187,7 @@ variable "skating_dns_zone" {
 
 variable "skating_apex_ipv4" {
   default     = []
-  description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. Update when UpCloud changes the load balancer's IP."
+  description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. The production address is pinned on the load balancer (README \"Fixed gateway IP\")."
   type        = list(string)
 }
 
@@ -199,7 +199,7 @@ variable "velotime_dns_zone" {
 
 variable "velotime_apex_ipv4" {
   default     = []
-  description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. Update when UpCloud changes the gateway load balancer's IP."
+  description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. The production address is pinned on the load balancer (README \"Fixed gateway IP\")."
   type        = list(string)
 }
 

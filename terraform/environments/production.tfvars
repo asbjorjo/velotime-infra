@@ -18,6 +18,7 @@ servicebus_location              = "norwayeast"
 database_velotime_pool_size = 100
 database_keycloak_pool_size = 10
 # skati.me apex A record: the production gateway load balancer lb-0a5c6fb40e3246e4a47ab07ec71ad248-1.upcloudlb.com.
+# The address is pinned in the gateway's ip_addresses with release_policy keep (README "Fixed gateway IP"): keep them equal.
 skating_apex_ipv4 = ["145.225.93.61"]
 # veloti.me apex A record: the same gateway load balancer since the v1 cut-over (VeloTimer v1 was 51.120.98.195).
 velotime_apex_ipv4 = ["145.225.93.61"]

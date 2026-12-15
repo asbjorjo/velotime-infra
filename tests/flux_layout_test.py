@@ -1862,6 +1862,21 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertRegex(tfvars, r"(?m)^cluster_replay_node_group\s*=\s*true$")
         self.assertNotIn("cluster_replay_node_group", (ROOT / "terraform/environments/development.tfvars").read_text())
 
+    def test_production_gateway_pins_the_apex_address(self):
+        # The apex A records can't follow a changing load balancer address (owner, 2026-12-15): the gateway pins it.
+        gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
+        config = json.loads(
+            gateway["spec"]["infrastructure"]["annotations"]["service.beta.kubernetes.io/upcloud-load-balancer-config"]
+        )
+        pinned = [entry["address"] for entry in config["ip_addresses"]]
+        self.assertEqual(["public-IPv4"], sorted({entry["network_name"] for entry in config["ip_addresses"]}))
+        tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        for name in ("velotime_apex_ipv4", "skating_apex_ipv4"):
+            with self.subTest(record=name):
+                match = re.search(rf"(?m)^{name}\s*=\s*\[(.*)\]$", tfvars)
+                self.assertIsNotNone(match)
+                self.assertEqual(sorted(pinned), sorted(re.findall(r'"([^"]+)"', match.group(1))))
+
     def test_production_replay_node_sizer(self):
         gate = self.gates["replay-nodes"]["spec"]
         # Standalone: a missing token must not hold back a layer, and nothing depends on it.
