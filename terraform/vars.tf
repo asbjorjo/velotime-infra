@@ -191,6 +191,12 @@ variable "skating_apex_ipv4" {
   type        = list(string)
 }
 
+variable "gateway_ipv4" {
+  default     = ""
+  description = "Public IPv4 of the gateway load balancer that Terraform adopts and keeps (release_policy keep); empty manages none. Must equal the address in the gateway's ip_addresses annotation."
+  type        = string
+}
+
 variable "velotime_dns_zone" {
   default     = "veloti.me"
   description = "Azure DNS zone of the main VeloTime host (VeloTimer v1's domain until the cut-over)."

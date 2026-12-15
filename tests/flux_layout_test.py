@@ -1871,6 +1871,9 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         pinned = [entry["address"] for entry in config["ip_addresses"]]
         self.assertEqual(["public-IPv4"], sorted({entry["network_name"] for entry in config["ip_addresses"]}))
         tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
+        gateway_ipv4 = re.search(r'(?m)^gateway_ipv4\s*=\s*"([^"]+)"$', tfvars)
+        self.assertIsNotNone(gateway_ipv4)
+        self.assertEqual(pinned, [gateway_ipv4.group(1)])
         for name in ("velotime_apex_ipv4", "skating_apex_ipv4"):
             with self.subTest(record=name):
                 match = re.search(rf"(?m)^{name}\s*=\s*\[(.*)\]$", tfvars)

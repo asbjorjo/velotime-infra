@@ -755,17 +755,13 @@ clusters, plus production-only checks. The differences:
   (`ip_addresses` in the CCM annotation, `clusters/production/infrastructure/gateway/patch-upcloud-annotations.yaml`),
   and an address with `release_policy: keep` stays in the account when the load balancer is deleted, so a recreated
   load balancer gets the same address back. The address the load balancer was created with is a system-provisioned
-  one with `release_policy: release`; set it to `keep` once, by hand (Terraform has no resource for it):
+  one with `release_policy: release`; Terraform adopts it (`upcloud_floating_ip_address.gateway`, `gateway_ipv4` in
+  `production.tfvars`, import block) and sets `keep`. Terraform owns only the release policy, the CCM attaches the
+  address, and `prevent_destroy` stops a destroy from releasing it.
 
-  ```sh
-  curl -fsS -X PATCH -H "Authorization: Bearer $UPCLOUD_TOKEN" -H "Content-Type: application/json" \
-    -d '{"ip_address": {"release_policy": "keep"}}' \
-    https://api.upcloud.com/1.3/ip_address/145.225.93.61
-  ```
-
-  Keep the annotation's address equal to `velotime_apex_ipv4` and `skating_apex_ipv4`. If the load balancer is
-  deleted (for example the gateway Service is recreated), the kept address shows as a detached floating IP and the
-  CCM attaches it to the new load balancer. Development keeps a changing address: its hosts are CNAMEs that
+  Keep the annotation's address equal to `gateway_ipv4`, `velotime_apex_ipv4` and `skating_apex_ipv4`. If the load
+  balancer is deleted (for example the gateway Service is recreated), the kept address shows as a detached floating
+  IP and the CCM attaches it to the new load balancer. Development keeps a changing address: its hosts are CNAMEs that
   external-dns follows.
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
