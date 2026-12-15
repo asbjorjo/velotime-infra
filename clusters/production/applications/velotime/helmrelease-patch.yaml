@@ -164,6 +164,12 @@ spec:
           memory: 512Mi
       strava:
         redirectUri: https://veloti.me/export/strava/callback
+      # Auto-export (VeloTimer 2.10.0, docs/session-export-plan.md phase 3): the pod's service account token signs in
+      # as velotime.export.api (no client secret) to read closed sessions from Statistics and send notices. Service
+      # Bus stays on the SAS connection string in the module-export-api Secret.
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
     # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder
