@@ -142,12 +142,23 @@ resource "scaleway_iam_policy" "sender" {
   }
 }
 
+# The organization caps API keys at one year and sets that expiry itself when a key has none, which then shows as a
+# change that forces a new key on every apply (and a stale password in Keycloak until the next sync). Set the expiry
+# here instead: a new key on the first apply after 300 days, valid for 60 more days, so it never lapses between
+# applies and stays inside the one-year cap.
+resource "time_rotating" "sender_key" {
+  count = local.count
+
+  rotation_days = 300
+}
+
 resource "scaleway_iam_api_key" "sender" {
   count = local.count
 
   application_id     = scaleway_iam_application.sender[0].id
   default_project_id = scaleway_account_project.email[0].id
   description        = "SMTP password for VeloTime ${var.basename} (Key Vault velotime-smtp-password)."
+  expires_at         = timeadd(time_rotating.sender_key[0].rotation_rfc3339, "1440h")
 }
 
 locals {

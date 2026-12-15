@@ -582,8 +582,9 @@ because the `keycloak-realm-email` job below runs in both and its ExternalSecret
 The `keycloak-realm-email` CronJob (`keycloak-admin-bootstrap`, `realm_email.py`) reads those
 secrets through its ExternalSecret and writes the realm's SMTP settings (From display name "VeloTime"). Keycloak never
 returns the SMTP password, so it writes them every hour; a rotated key reaches Keycloak within about two hours (External
-Secrets refresh plus the next run). Nothing rotates the key yet; to rotate it, replace
-`module.email.scaleway_iam_api_key.sender[0]` (`-replace`) in a state-backed apply.
+Secrets refresh plus the next run). The key rotates by itself: the first apply 300 days after it was made creates a new
+one (`time_rotating`), and each key expires 60 days after that date, inside the organization's one-year cap. A key
+without an expiry of its own would get the cap's expiry from Scaleway and be replaced on every apply.
 
 One-time setup per environment:
 
