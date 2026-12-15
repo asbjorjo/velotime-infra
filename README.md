@@ -510,10 +510,17 @@ all environments: development runs the `alpha` tags, production `latest`.
 Production (`agent_registry_owner = true`) creates, in `velotime-infra-production`:
 
 - a Basic Azure Container Registry `velotimeagents` (no admin user, no anonymous pulls) for agent images only, under
-  `agents/`;
-- scope map `agents-pull` (pull and list tags) for installation logins, and `agents-push` with token `ci-push` for the
-  agent repositories' CI (password in production's vault as `velotime-agent-registry-push-password`; rotate with
-  `-replace='module.agent_registry.azurerm_container_registry_token_password.push[0]'`).
+  `agents/`, in the "RBAC Registry + ABAC Repository Permissions" mode (so `AcrPull`/`AcrPush` are not honored);
+- scope map `agents-pull` (pull and list tags) for installation logins;
+- for each entry in `agent_registry_push_repositories` (GitHub repository name, numeric repository ID, image
+  repository): a managed identity `velotime-agents-push-<repo>` with a federated credential for that repository's
+  `agent-images` GitHub environment (immutable subject `repo:asbjorjo@514378/<repo>@<id>:environment:agent-images`)
+  and "Container Registry Repository Writer" on the registry, conditioned to its own image repository. No password
+  exists. The client IDs are the `agent_registry_push_client_ids` output (also on each identity in the portal). The
+  agent repositories' push job runs in their `agent-images` environment, signs in with `azure/login` (client ID,
+  tenant ID, `allow-no-subscriptions: true`) and exchanges its Entra token at
+  `https://velotimeagents.azurecr.io/oauth2/exchange` for a `docker login` (user
+  `00000000-0000-0000-0000-000000000000`); `az acr login` would also need a control-plane role, so it is not used.
 
 Every environment with `agent_registry_enabled` adds the following. Development looks the registry up by name; the
 environments deploy in parallel, so until production has created it development writes blank vault values (the Timing

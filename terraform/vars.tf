@@ -236,6 +236,15 @@ variable "agent_registry_token_prefix" {
   type        = string
 }
 
+variable "agent_registry_push_repositories" {
+  default     = {}
+  description = "Agent repositories whose CI pushes to the agent image registry through GitHub OIDC, by GitHub repository name: numeric repository ID and the image repository it may push. Owner environment only."
+  type = map(object({
+    github_repository_id = number
+    repository           = string
+  }))
+}
+
 variable "agent_registry_images" {
   default     = []
   description = "Agent image repositories shown to admins next to installation registry logins, e.g. agents/velotime-agent-x2."

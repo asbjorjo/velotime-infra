@@ -5,7 +5,7 @@ variable "enabled" {
 }
 
 variable "owner" {
-  description = "This environment creates the shared registry, its scope maps and the CI push token; others find it by registry_name."
+  description = "This environment creates the shared registry, its scope map and the CI push identities; others find it by registry_name."
   type        = bool
   default     = false
 }
@@ -48,12 +48,12 @@ variable "resource_group_name" {
 }
 
 variable "key_vault_id" {
-  description = "Vault that receives the registry ID, login server, image list and CI push password."
+  description = "Vault that receives the registry ID, login server, image list and login prefix."
   type        = string
 }
 
 variable "repositories" {
-  description = "Repository patterns the pull and push scope maps cover; a trailing /* matches every repository under the prefix."
+  description = "Repository patterns the installation pull scope map covers; a trailing /* matches every repository under the prefix."
   type        = list(string)
   default     = ["agents/*"]
 
@@ -79,4 +79,35 @@ variable "login_manager_principal_id" {
   description = "Principal ID of the Timing API's managed identity, which manages installation logins."
   type        = string
   default     = null
+}
+
+variable "push_repositories" {
+  description = "Agent repositories whose CI pushes an image, by GitHub repository name (owner github_owner): its numeric repository ID (gh api repos/<owner>/<name> --jq .id) and the one image repository it may push, e.g. agents/velotime-agent-x2. Owner environment only."
+  type = map(object({
+    github_repository_id = number
+    repository           = string
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for repository in values(var.push_repositories) : can(regex("^[a-z0-9]+([._/-][a-z0-9]+)*$", repository.repository))])
+    error_message = "Each repository must be a lowercase registry path without a tag, e.g. agents/velotime-agent-x2."
+  }
+}
+
+variable "push_environment" {
+  description = "GitHub Actions environment the agent repositories' push job runs in; their federated credentials trust only it."
+  type        = string
+  default     = "agent-images"
+}
+
+variable "github_owner" {
+  type    = string
+  default = "asbjorjo"
+}
+
+variable "github_owner_id" {
+  description = "Numeric ID of github_owner, for GitHub's immutable OIDC subject."
+  type        = number
+  default     = 514378
 }

@@ -5,7 +5,7 @@
 # cluster runs.
 #
 # There is one registry for all environments (development runs the alpha tags, production latest). The owning
-# environment (owner = true, production) creates it with its scope maps and CI push token; the others look it up by
+# environment (owner = true, production) creates it with its scope map and the CI push identities; the others look it up by
 # name and only add their Timing API's role and their vault values. Each environment's logins carry its own
 # token_prefix. The environments deploy in parallel, so a lookup that finds no registry yet is not an error: the vault
 # then gets blank values (the Timing API reports the registry as not set up) and the next apply after production's
@@ -20,6 +20,15 @@ locals {
   # True once the registry exists: always for the owner, after the owner's apply for the others.
   available    = var.enabled && (var.owner || local.shared != null)
   usable_count = local.available ? 1 : 0
+
+  # GitHub repository name => its slug for Azure names and the image repository it pushes.
+  push_repositories = var.enabled && var.owner ? {
+    for name, repository in var.push_repositories : name => {
+      github_repository_id = repository.github_repository_id
+      repository           = repository.repository
+      slug                 = replace(lower(name), "/[^a-z0-9-]/", "-")
+    }
+  } : {}
 
   registry_id           = !local.available ? null : (var.owner ? azurerm_container_registry.agents[0].id : local.shared.id)
   registry_login_server = !local.available ? null : (var.owner ? azurerm_container_registry.agents[0].login_server : "${var.registry_name}.azurecr.io")
@@ -43,6 +52,10 @@ resource "azurerm_container_registry" "agents" {
   sku                    = "Basic"
   admin_enabled          = false
   anonymous_pull_enabled = false
+  # Entra role assignments can carry repository conditions (ABAC), so each agent repository's CI identity can push
+  # only its own image. Installation logins (tokens on scope maps) and the Timing API's control-plane role are not
+  # affected; AcrPull/AcrPush assignments would no longer be honored.
+  role_assignment_mode = "AbacRepositoryPermissions"
 
   tags = {
     managedBy = "terraform"
@@ -65,42 +78,6 @@ resource "azurerm_container_registry_scope_map" "pull" {
       "repositories/${repository}/metadata/read",
     ]
   ])
-}
-
-# The agent repositories' CI pushes with this one.
-resource "azurerm_container_registry_scope_map" "push" {
-  count = local.owner_count
-
-  name                    = "agents-push"
-  container_registry_name = azurerm_container_registry.agents[0].name
-  resource_group_name     = var.resource_group_name
-  description             = "Push access to the agent images for CI (managed by Terraform)."
-  actions = flatten([
-    for repository in var.repositories : [
-      "repositories/${repository}/content/read",
-      "repositories/${repository}/content/write",
-      "repositories/${repository}/metadata/read",
-    ]
-  ])
-}
-
-resource "azurerm_container_registry_token" "push" {
-  count = local.owner_count
-
-  name                    = "ci-push"
-  container_registry_name = azurerm_container_registry.agents[0].name
-  resource_group_name     = var.resource_group_name
-  scope_map_id            = azurerm_container_registry_scope_map.push[0].id
-}
-
-# Rotate with: tofu apply -replace='module.agent_registry.azurerm_container_registry_token_password.push[0]', then update
-# the agent repositories' Actions secret from the vault.
-resource "azurerm_container_registry_token_password" "push" {
-  count = local.owner_count
-
-  container_registry_token_id = azurerm_container_registry_token.push[0].id
-
-  password1 {}
 }
 
 # What the Timing API needs to manage installation logins, and nothing more: it cannot push or pull images, change the
@@ -174,11 +151,59 @@ resource "azurerm_key_vault_secret" "token_prefix" {
   key_vault_id = var.key_vault_id
 }
 
-# For the agent repositories' Actions secret; the user name is ci-push.
-resource "azurerm_key_vault_secret" "push_password" {
-  count = local.owner_count
+# CI pushes: one managed identity per agent repository, signed in from that repository's GitHub Actions environment
+# (push_environment) through OIDC, so no password is stored anywhere. Each may push only its own image repository.
+resource "azurerm_user_assigned_identity" "push" {
+  for_each = local.push_repositories
 
-  name         = "velotime-agent-registry-push-password"
-  value        = azurerm_container_registry_token_password.push[0].password1[0].value
-  key_vault_id = var.key_vault_id
+  name                = "velotime-agents-push-${each.value.slug}"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+
+  tags = {
+    managedBy = "terraform"
+    project   = var.basename
+  }
+}
+
+resource "azurerm_federated_identity_credential" "push" {
+  for_each = local.push_repositories
+
+  name                      = "github-${each.value.slug}-${var.push_environment}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.push[each.key].id
+  issuer                    = "https://token.actions.githubusercontent.com"
+  # GitHub's immutable subject: owner and repository carry their numeric IDs, so a renamed, transferred or recreated
+  # repository with the same name cannot match.
+  subject  = "repo:${var.github_owner}@${var.github_owner_id}/${each.key}@${each.value.github_repository_id}:environment:${var.push_environment}"
+  audience = ["api://AzureADTokenExchange"]
+}
+
+# Push and pull of the one repository; the condition covers every data action of the role.
+resource "azurerm_role_assignment" "push" {
+  for_each = local.push_repositories
+
+  scope                            = azurerm_container_registry.agents[0].id
+  role_definition_name             = "Container Registry Repository Writer"
+  principal_id                     = azurerm_user_assigned_identity.push[each.key].principal_id
+  principal_type                   = "ServicePrincipal"
+  skip_service_principal_aad_check = true
+  description                      = "CI of ${var.github_owner}/${each.key} pushes ${each.value.repository}."
+  condition_version                = "2.0"
+  condition                        = <<-EOT
+    (
+     (
+      !(ActionMatches{'Microsoft.ContainerRegistry/registries/repositories/content/read'})
+      AND
+      !(ActionMatches{'Microsoft.ContainerRegistry/registries/repositories/metadata/read'})
+      AND
+      !(ActionMatches{'Microsoft.ContainerRegistry/registries/repositories/content/write'})
+      AND
+      !(ActionMatches{'Microsoft.ContainerRegistry/registries/repositories/metadata/write'})
+     )
+     OR
+     (
+      @Request[Microsoft.ContainerRegistry/registries/repositories:name] StringEqualsIgnoreCase '${each.value.repository}'
+     )
+    )
+  EOT
 }

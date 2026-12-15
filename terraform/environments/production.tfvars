@@ -73,3 +73,10 @@ agent_registry_enabled      = true
 agent_registry_owner        = true
 agent_registry_token_prefix = "agent-"
 agent_registry_images       = ["agents/velotime-agent-x2:latest", "agents/velotime-agent-p3:latest"]
+# CI pushes through GitHub OIDC from each repository's agent-images environment, one image repository each. Fill in the
+# numeric repository IDs (gh api repos/asbjorjo/VeloTime.X2 --jq .id) and uncomment; GitHub's immutable OIDC subject
+# carries them. The client IDs come out as the agent_registry_push_client_ids output.
+# agent_registry_push_repositories = {
+#   "VeloTime.X2" = { github_repository_id = 0, repository = "agents/velotime-agent-x2" }
+#   "VeloTime.P3" = { github_repository_id = 0, repository = "agents/velotime-agent-p3" }
+# }

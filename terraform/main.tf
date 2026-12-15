@@ -176,6 +176,7 @@ module "agent_registry" {
   resource_group_name        = module.keyvault.resource_group_name
   key_vault_id               = module.keyvault.vault_id
   images                     = var.agent_registry_images
+  push_repositories          = var.agent_registry_push_repositories
   assign_login_manager       = contains(keys(var.azure_federated_identities), "timing-api")
   login_manager_principal_id = lookup(module.identity.principal_ids, "timing-api", null)
 }
