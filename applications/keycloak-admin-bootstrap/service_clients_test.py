@@ -25,6 +25,10 @@ class ServiceClientTests(unittest.TestCase):
 
     def request(self, method, path, token=None, payload=None):
         base = service_clients.CLIENTS_PATH
+        if method == "POST" and path == service_clients.ROLES_PATH:
+            self.writes.append((method, path, copy.deepcopy(payload)))
+            self.roles[payload["name"]] = {"id": f"role-{payload['name']}", **payload}
+            return None
         if path.startswith(service_clients.ROLES_PATH + "/"):
             name = path.rsplit("/", 1)[1]
             if name not in self.roles:
@@ -96,6 +100,17 @@ class ServiceClientTests(unittest.TestCase):
         for name in ("manage-account", "view-profile", "manage-account-links"):
             self.client_roles[("acct", name)] = {"id": f"acct-{name}", "name": name, "clientRole": True}
 
+    def test_missing_service_realm_roles_are_created(self):
+        del self.roles["export-api"]
+        service_clients.ensure_realm_roles(self.api, "token")
+        self.assertEqual(self.writes, [("POST", service_clients.ROLES_PATH, {
+            "name": "export-api", "description": service_clients.SERVICE_REALM_ROLES["export-api"]})])
+        self.assertIn("export-api", self.roles)
+
+    def test_existing_service_realm_roles_are_left_alone(self):
+        service_clients.ensure_realm_roles(self.api, "token")
+        self.assertEqual(self.writes, [])
+
     def test_webui_keeps_the_account_roles_the_account_api_needs(self):
         self.add_account_client()
         self.add("web", "velotime.webui")
@@ -165,11 +180,12 @@ class ServiceClientTests(unittest.TestCase):
 
 class AppClientsModeTests(unittest.TestCase):
     @patch("app_clients.authenticate", return_value="token")
+    @patch("service_clients.ensure_realm_roles")
     @patch("service_clients.clear_unbound_service_accounts")
     @patch("service_clients.ensure_service_accounts", return_value=[])
     @patch("service_clients.ensure_role_scopes", return_value=["velotime.webui"])
     @patch("app_clients.ensure_service_clients_full_scope")
-    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, unbound, authenticate):
+    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, unbound, realm_roles, authenticate):
         import app_clients
         api = Mock()
         written = {}
@@ -197,6 +213,7 @@ class AppClientsModeTests(unittest.TestCase):
         role_scopes.assert_called_once()
         accounts.assert_called_once_with(api, "token", [("c", "s")])
         unbound.assert_called_once_with(api, "token", [("c", "s")])
+        realm_roles.assert_called_once_with(api, "token")
         self.assertEqual(pending, ["velotime.webui"])
 
 
