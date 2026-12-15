@@ -19,3 +19,8 @@ output "dns_rotation_principal_id" {
 output "agent_registry_push_client_ids" {
   value = module.agent_registry.push_client_ids
 }
+
+# DEPLOY_EXAMPLES_URL for each agent repository's push job (production only).
+output "agent_registry_examples_urls" {
+  value = module.agent_registry.examples_urls
+}

@@ -207,3 +207,47 @@ resource "azurerm_role_assignment" "push" {
     )
   EOT
 }
+
+# Deploy examples (each agent repository's deploy/ folder: Compose file, .env.example, collector config, README) for
+# operators to download without a login, while the agent repositories and images stay private. The examples hold no
+# secrets. One public-read container per agent (anonymous blob reads, no listing), named after its image repository's
+# last segment; each CI push identity may write only its own container. Shared keys stay enabled because the provider
+# provisions containers with them; nothing else uses them.
+resource "azurerm_storage_account" "examples" {
+  count = length(local.push_repositories) > 0 ? 1 : 0
+
+  name                            = var.examples_account_name
+  location                        = var.location
+  resource_group_name             = var.resource_group_name
+  account_kind                    = "StorageV2"
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  min_tls_version                 = "TLS1_2"
+  https_traffic_only_enabled      = true
+  allow_nested_items_to_be_public = true
+  default_to_oauth_authentication = true
+
+  tags = {
+    managedBy = "terraform"
+    project   = var.basename
+  }
+}
+
+resource "azurerm_storage_container" "examples" {
+  for_each = local.push_repositories
+
+  name                  = element(split("/", each.value.repository), -1)
+  storage_account_id    = azurerm_storage_account.examples[0].id
+  container_access_type = "blob"
+}
+
+resource "azurerm_role_assignment" "examples" {
+  for_each = local.push_repositories
+
+  scope                            = azurerm_storage_container.examples[each.key].id
+  role_definition_name             = "Storage Blob Data Contributor"
+  principal_id                     = azurerm_user_assigned_identity.push[each.key].principal_id
+  principal_type                   = "ServicePrincipal"
+  skip_service_principal_aad_check = true
+  description                      = "CI of ${var.github_owner}/${each.key} publishes its deploy examples."
+}

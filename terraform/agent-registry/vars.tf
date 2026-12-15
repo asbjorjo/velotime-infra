@@ -111,3 +111,14 @@ variable "github_owner_id" {
   type        = number
   default     = 514378
 }
+
+variable "examples_account_name" {
+  description = "Storage account (3 to 24 lowercase letters and digits, globally unique) for the agents' public deploy examples: https://<name>.blob.core.windows.net/<image name>/. Owner environment only."
+  type        = string
+  default     = "velotimeagents"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{3,24}$", var.examples_account_name))
+    error_message = "Storage account names are 3 to 24 lowercase letters and digits."
+  }
+}
