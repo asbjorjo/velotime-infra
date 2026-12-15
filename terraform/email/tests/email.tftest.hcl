@@ -1,5 +1,13 @@
 mock_provider "azurerm" {}
 
+mock_provider "time" {
+  mock_resource "time_rotating" {
+    defaults = {
+      rotation_rfc3339 = "2027-10-10T00:00:00Z"
+    }
+  }
+}
+
 mock_provider "scaleway" {
   mock_resource "scaleway_account_project" {
     defaults = {
@@ -97,6 +105,11 @@ run "sends_from_the_subdomain" {
   assert {
     condition     = toset(scaleway_iam_policy.sender[0].rule[0].permission_set_names) == toset(["TransactionalEmailEmailSmtpCreate", "TransactionalEmailEmailApiCreate"])
     error_message = "The sending application may only send mail."
+  }
+
+  assert {
+    condition     = scaleway_iam_api_key.sender[0].expires_at == "2027-12-09T00:00:00Z"
+    error_message = "The API key must carry its own expiry, 60 days after its rotation date, or the organization's cap replaces it on every apply."
   }
 
   assert {
