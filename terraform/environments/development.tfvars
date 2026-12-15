@@ -60,8 +60,10 @@ azure_federated_identities = {
 email_domain = "mail.development.veloti.me"
 
 # Agent image registry (VeloTimer docs/agent-registry-access-plan.md): operators pull agent images with a pull-only
-# login per installation, issued on its Agent access tab. List the agent repositories (under agents/) in
-# agent_registry_images (with the tag to run: alpha on development, latest on production) so admins see what each
-# login can pull.
-agent_registry_enabled = true
-agent_registry_images  = ["agents/velotime-agent-x2:alpha", "agents/velotime-agent-p3:alpha"]
+# login per installation, issued on its Agent access tab. Production owns the one registry, so apply production
+# first. List the agent repositories (under agents/) in agent_registry_images, with the tag to run (alpha on
+# development, latest on production), so admins see what each login can pull.
+agent_registry_enabled      = true
+agent_registry_owner        = false
+agent_registry_token_prefix = "agent-dev-"
+agent_registry_images       = ["agents/velotime-agent-x2:alpha", "agents/velotime-agent-p3:alpha"]

@@ -224,6 +224,18 @@ variable "agent_registry_enabled" {
   type        = bool
 }
 
+variable "agent_registry_owner" {
+  default     = false
+  description = "This environment creates the shared agent image registry (production); the others use it."
+  type        = bool
+}
+
+variable "agent_registry_token_prefix" {
+  default     = "agent-"
+  description = "Prefix of this environment's installation login names in the shared agent image registry."
+  type        = string
+}
+
 variable "agent_registry_images" {
   default     = []
   description = "Agent image repositories shown to admins next to installation registry logins, e.g. agents/velotime-agent-x2."

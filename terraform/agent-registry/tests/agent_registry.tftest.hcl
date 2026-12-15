@@ -1,4 +1,11 @@
 mock_provider "azurerm" {
+  mock_data "azurerm_container_registry" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-production/providers/Microsoft.ContainerRegistry/registries/velotimeagents"
+      login_server = "velotimeagents.azurecr.io"
+    }
+  }
+
   mock_resource "azurerm_container_registry" {
     defaults = {
       id           = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.ContainerRegistry/registries/velotimetestagents"
@@ -46,6 +53,8 @@ run "registry_is_private_with_pull_only_installation_map" {
 
   variables {
     enabled                    = true
+    owner                      = true
+    registry_name              = "velotimetestagents"
     assign_login_manager       = true
     login_manager_principal_id = "00000000-0000-0000-0000-000000000006"
     images                     = ["agents/velotime-agent-x2", "agents/velotime-agent-p3"]
@@ -53,7 +62,7 @@ run "registry_is_private_with_pull_only_installation_map" {
 
   assert {
     condition     = azurerm_container_registry.agents[0].name == "velotimetestagents" && azurerm_container_registry.agents[0].sku == "Basic"
-    error_message = "The registry is velotime<basename>agents on the Basic tier."
+    error_message = "The owner creates the named registry on the Basic tier."
   }
 
   assert {
@@ -87,6 +96,7 @@ run "login_manager_role_cannot_touch_images_or_scope_maps" {
 
   variables {
     enabled = true
+    owner   = true
   }
 
   assert {
@@ -109,8 +119,47 @@ run "rejects_bad_repository_patterns" {
 
   variables {
     enabled      = true
+    owner        = true
     repositories = ["Agents/*", "*"]
   }
 
   expect_failures = [var.repositories]
+}
+
+run "other_environments_use_the_shared_registry_with_their_own_prefix" {
+  command = plan
+
+  variables {
+    enabled                    = true
+    token_prefix               = "agent-dev-"
+    assign_login_manager       = true
+    login_manager_principal_id = "00000000-0000-0000-0000-000000000007"
+  }
+
+  assert {
+    condition = (length(azurerm_container_registry.agents) == 0 && length(azurerm_container_registry_scope_map.pull) == 0
+    && length(azurerm_container_registry_token.push) == 0 && length(azurerm_key_vault_secret.push_password) == 0)
+    error_message = "Only the owning environment creates the registry, its scope maps and the CI push token."
+  }
+
+  assert {
+    condition     = azurerm_key_vault_secret.registry_id[0].value == "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-production/providers/Microsoft.ContainerRegistry/registries/velotimeagents"
+    error_message = "The Timing API gets the shared registry's ID."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.login_manager[0].scope == azurerm_key_vault_secret.registry_id[0].value && azurerm_key_vault_secret.token_prefix[0].value == "agent-dev-"
+    error_message = "The environment's Timing API manages logins on the shared registry under its own prefix."
+  }
+}
+
+run "rejects_prefixes_that_overflow_token_names" {
+  command = plan
+
+  variables {
+    enabled      = true
+    token_prefix = "a-very-long-environment-prefix-"
+  }
+
+  expect_failures = [var.token_prefix]
 }

@@ -2,19 +2,33 @@
 # image with their installation's own pull-only login, which admins issue and revoke on the installation's Agent access
 # tab. The Timing API creates those logins (registry tokens on the agents-pull scope map) with its Keycloak-brokered
 # managed identity, which gets a custom role on this registry only. The registry holds agent images and nothing the
-# cluster runs. Nothing is created unless enabled.
+# cluster runs.
+#
+# There is one registry for all environments (development runs the alpha tags, production latest). The owning
+# environment (owner = true, production) creates it with its scope maps and CI push token; the others find it by name
+# and only add their Timing API's role and their vault values. Each environment's logins carry its own token_prefix.
+# Nothing is created unless enabled.
 
 locals {
-  count = var.enabled ? 1 : 0
+  count       = var.enabled ? 1 : 0
+  owner_count = var.enabled && var.owner ? 1 : 0
+  user_count  = var.enabled && !var.owner ? 1 : 0
 
-  # Alphanumeric only, globally unique: velotimeproductionagents.azurecr.io.
-  registry_name = "velotime${replace(var.basename, "-", "")}agents"
+  registry_id           = var.enabled ? (var.owner ? azurerm_container_registry.agents[0].id : data.azurerm_container_registry.shared[0].id) : null
+  registry_login_server = var.enabled ? (var.owner ? azurerm_container_registry.agents[0].login_server : data.azurerm_container_registry.shared[0].login_server) : null
+}
+
+data "azurerm_container_registry" "shared" {
+  count = local.user_count
+
+  name                = var.registry_name
+  resource_group_name = var.registry_resource_group_name
 }
 
 resource "azurerm_container_registry" "agents" {
-  count = local.count
+  count = local.owner_count
 
-  name                   = local.registry_name
+  name                   = var.registry_name
   location               = var.location
   resource_group_name    = var.resource_group_name
   sku                    = "Basic"
@@ -30,7 +44,7 @@ resource "azurerm_container_registry" "agents" {
 # Every installation login uses this map: pull and list tags, nothing else. The Timing API names it in each token it
 # creates (AgentRegistry:ScopeMap, default agents-pull) and cannot change it.
 resource "azurerm_container_registry_scope_map" "pull" {
-  count = local.count
+  count = local.owner_count
 
   name                    = "agents-pull"
   container_registry_name = azurerm_container_registry.agents[0].name
@@ -46,7 +60,7 @@ resource "azurerm_container_registry_scope_map" "pull" {
 
 # The agent repositories' CI pushes with this one.
 resource "azurerm_container_registry_scope_map" "push" {
-  count = local.count
+  count = local.owner_count
 
   name                    = "agents-push"
   container_registry_name = azurerm_container_registry.agents[0].name
@@ -62,7 +76,7 @@ resource "azurerm_container_registry_scope_map" "push" {
 }
 
 resource "azurerm_container_registry_token" "push" {
-  count = local.count
+  count = local.owner_count
 
   name                    = "ci-push"
   container_registry_name = azurerm_container_registry.agents[0].name
@@ -73,7 +87,7 @@ resource "azurerm_container_registry_token" "push" {
 # Rotate with: tofu apply -replace='module.agent_registry.azurerm_container_registry_token_password.push[0]', then update
 # the agent repositories' Actions secret from the vault.
 resource "azurerm_container_registry_token_password" "push" {
-  count = local.count
+  count = local.owner_count
 
   container_registry_token_id = azurerm_container_registry_token.push[0].id
 
@@ -81,13 +95,14 @@ resource "azurerm_container_registry_token_password" "push" {
 }
 
 # What the Timing API needs to manage installation logins, and nothing more: it cannot push or pull images, change the
-# scope maps or reach any other resource.
+# scope maps or reach any other resource. Token permissions cannot be limited by name, so each environment's Timing API
+# could manage the other's logins; they only ever pull agent images, which is accepted (owner, 2026-12-15).
 resource "azurerm_role_definition" "login_manager" {
   count = local.count
 
   name        = "VeloTime agent registry login manager (${var.basename})"
-  scope       = azurerm_container_registry.agents[0].id
-  description = "Creates, reads and deletes tokens on the VeloTime ${var.basename} agent registry and generates their passwords (managed by Terraform)."
+  scope       = local.registry_id
+  description = "Creates, reads and deletes tokens on the VeloTime agent registry and generates their passwords, for the ${var.basename} Timing API (managed by Terraform)."
 
   permissions {
     actions = [
@@ -102,13 +117,13 @@ resource "azurerm_role_definition" "login_manager" {
     ]
   }
 
-  assignable_scopes = [azurerm_container_registry.agents[0].id]
+  assignable_scopes = [local.registry_id]
 }
 
 resource "azurerm_role_assignment" "login_manager" {
   count = var.enabled && var.assign_login_manager ? 1 : 0
 
-  scope                            = azurerm_container_registry.agents[0].id
+  scope                            = local.registry_id
   role_definition_id               = azurerm_role_definition.login_manager[0].role_definition_resource_id
   principal_id                     = var.login_manager_principal_id
   skip_service_principal_aad_check = true
@@ -119,7 +134,7 @@ resource "azurerm_key_vault_secret" "registry_id" {
   count = local.count
 
   name         = "velotime-agent-registry-id"
-  value        = azurerm_container_registry.agents[0].id
+  value        = local.registry_id
   key_vault_id = var.key_vault_id
 }
 
@@ -127,7 +142,7 @@ resource "azurerm_key_vault_secret" "login_server" {
   count = local.count
 
   name         = "velotime-agent-registry-login-server"
-  value        = azurerm_container_registry.agents[0].login_server
+  value        = local.registry_login_server
   key_vault_id = var.key_vault_id
 }
 
@@ -140,9 +155,18 @@ resource "azurerm_key_vault_secret" "repositories" {
   key_vault_id = var.key_vault_id
 }
 
+# Logins are named <prefix><installation id>; the prefix tells the environments' logins apart in the shared registry.
+resource "azurerm_key_vault_secret" "token_prefix" {
+  count = local.count
+
+  name         = "velotime-agent-registry-token-prefix"
+  value        = var.token_prefix
+  key_vault_id = var.key_vault_id
+}
+
 # For the agent repositories' Actions secret; the user name is ci-push.
 resource "azurerm_key_vault_secret" "push_password" {
-  count = local.count
+  count = local.owner_count
 
   name         = "velotime-agent-registry-push-password"
   value        = azurerm_container_registry_token_password.push[0].password1[0].value

@@ -1,7 +1,36 @@
 variable "enabled" {
-  description = "Create the agent image registry. Off creates nothing."
+  description = "Use the agent image registry. Off creates nothing."
   type        = bool
   default     = false
+}
+
+variable "owner" {
+  description = "This environment creates the shared registry, its scope maps and the CI push token; others find it by registry_name."
+  type        = bool
+  default     = false
+}
+
+variable "registry_name" {
+  description = "The shared registry's name (alphanumeric, globally unique): <name>.azurecr.io."
+  type        = string
+  default     = "velotimeagents"
+}
+
+variable "registry_resource_group_name" {
+  description = "Resource group of the shared registry, for environments that do not own it."
+  type        = string
+  default     = "velotime-infra-production"
+}
+
+variable "token_prefix" {
+  description = "Prefix of this environment's installation login names: <prefix><installation id without dashes>."
+  type        = string
+  default     = "agent-"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,16}-$", var.token_prefix))
+    error_message = "The prefix must be 2 to 18 lowercase letters, digits and dashes, start with a letter and end with a dash (token names are at most 50 characters)."
+  }
 }
 
 variable "basename" {
@@ -14,7 +43,8 @@ variable "location" {
 }
 
 variable "resource_group_name" {
-  type = string
+  description = "Resource group the owning environment creates the registry in."
+  type        = string
 }
 
 variable "key_vault_id" {

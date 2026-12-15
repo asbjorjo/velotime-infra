@@ -162,13 +162,15 @@ module "identity" {
   identities              = var.azure_federated_identities
 }
 
-# The agent image registry (VeloTimer docs/agent-registry-access-plan.md): installation logins are issued by the Timing
-# API's managed identity (timing-api in azure_federated_identities). Off unless the environment sets
-# agent_registry_enabled.
+# The agent image registry (VeloTimer docs/agent-registry-access-plan.md), one for all environments: production owns
+# it, development finds it by name. Installation logins are issued by the Timing API's managed identity (timing-api in
+# azure_federated_identities). Off unless the environment sets agent_registry_enabled.
 module "agent_registry" {
   source = "./agent-registry"
 
   enabled                    = var.agent_registry_enabled
+  owner                      = var.agent_registry_owner
+  token_prefix               = var.agent_registry_token_prefix
   basename                   = var.basename
   location                   = var.azure_location
   resource_group_name        = module.keyvault.resource_group_name
