@@ -30,9 +30,10 @@ jobs:
       environment: development
     secrets: inherit
 
+  # Independent of development: each environment has its own state, and the shared agent image registry tolerates
+  # either order (terraform/agent-registry).
   production:
     name: "Core (production)"
-    needs: development
     uses: ./.github/workflows/tofu-deploy.yml
     permissions:
       contents: read
