@@ -535,6 +535,10 @@ send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the depre
 realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`), plus the `account` client roles the WebUI needs
 for the Keycloak account API (`CLIENT_CLIENT_ROLE_SCOPES`: linked accounts, username); development and production
 run both.
+The job also creates the service clients' realm roles (`SERVICE_REALM_ROLES`, e.g. `export-api`) when they are
+missing: the realm import defines them, but Keycloak skips the import for an existing realm, and a
+`KeycloakOIDCClient` whose `serviceAccountRoles` names a missing role fails with "Cannot assign role to the service
+account" until the role exists.
 
 Keycloak finds a `federated-jwt` client by the token's issuer and subject, so a ServiceAccount can belong to one client
 only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLIENTS` (azure-federation CronJob) makes
@@ -547,6 +551,55 @@ Order for a new identity: apply Terraform first (a missing vault key stops the E
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
 Entra refusals show as `AADSTS7002xx` in the service log. The module's tests run from its directory:
 `tofu -chdir=terraform/identity init -backend=false && tofu -chdir=terraform/identity test`.
+
+### Transactional email (`terraform/email`)
+
+Keycloak (forgot password, email verification), and later the VeloTime services, send mail through
+[Scaleway Transactional Email](https://www.scaleway.com/en/transactional-email-tem/) (TEM): an EU provider (Paris),
+pay as you go (300 emails a month free, then about EUR 0.25 per 1,000), SMTP and a REST API. Azure Communication
+Services Email was ruled out because Microsoft retires it on 30 September 2028.
+
+Setting `email_domain` (a subdomain of `velotime_dns_zone`; development: `mail.development.veloti.me`, production:
+`mail.veloti.me`) makes the module
+create, per environment:
+
+- the Scaleway Project `velotime-<basename>`, subscribed to TEM's pay-as-you-go Essential offer (an API call from
+  the deploy job: TEM refuses domains in a Project without an offer, and the provider has no resource for it), and the
+  TEM domain in it;
+- in Azure DNS: SPF (TXT on the subdomain), DKIM (TXT `<project id>._domainkey.<subdomain>`), DMARC (TXT
+  `_dmarc.<subdomain>`, `p=none` until reports are clean; `dmarc_policy`), and TEM's blackhole MX. Terraform owns them;
+  external-dns never touches them. Sending from a subdomain keeps SPF off the zone apex;
+- the IAM application `velotime-<basename>-email`, allowed only `TransactionalEmailEmailSmtpCreate` and
+  `TransactionalEmailEmailApiCreate` in that Project, and an API key for it;
+- the vault secrets `velotime-smtp-host` (`smtp.tem.scaleway.com`), `velotime-smtp-port` (587, STARTTLS),
+  `velotime-smtp-username` (the Project ID, TEM's SMTP user), `velotime-smtp-password` (the API key's secret) and
+  `velotime-smtp-from` (`no-reply@<email_domain>`).
+
+Without `email_domain` nothing is created and the deployment needs no Scaleway credentials; the deploy workflow only
+exports `SCW_*` when the environment has them, because the provider rejects empty values. Both environments set it,
+because the `keycloak-realm-email` job below runs in both and its ExternalSecret needs the vault secrets.
+
+The `keycloak-realm-email` CronJob (`keycloak-admin-bootstrap`, `realm_email.py`) reads those
+secrets through its ExternalSecret and writes the realm's SMTP settings (From display name "VeloTime"). Keycloak never
+returns the SMTP password, so it writes them every hour; a rotated key reaches Keycloak within about two hours (External
+Secrets refresh plus the next run). Nothing rotates the key yet; to rotate it, replace
+`module.email.scaleway_iam_api_key.sender[0]` (`-replace`) in a state-backed apply.
+
+One-time setup per environment:
+
+1. In the Scaleway console, create an IAM application for Terraform (for example `velotime-terraform`) with a policy
+   of two rules: Organization level `IAMManager` and `ProjectManager`, and "All current and future Projects"
+   `TransactionalEmailFullAccess`. Generate an API key for it. One application can serve both environments.
+2. On the GitHub environment, add the secrets `SCW_ACCESS_KEY` and `SCW_SECRET_KEY` (that API key) and the variable
+   `SCW_DEFAULT_ORGANIZATION_ID`. Do this before merging a change that sets `email_domain`, or the apply fails.
+3. After the apply, TEM checks the DNS records by itself; the domain shows as verified in the console (Transactional
+   Email, Domains) once it has. Check that before testing.
+4. Run the CronJob once instead of waiting for minute 23:
+   `kubectl -n keycloak create job --from=cronjob/keycloak-realm-email realm-email-now`, then try "Forgot password?"
+   on the sign-in page.
+
+Until the production apply has written the vault secrets, production's `keycloak-admin-bootstrap` Kustomization waits on
+the ExternalSecret; the other Keycloak jobs keep running. The module's tests run from its directory: `tofu -chdir=terraform/email init -backend=false && tofu -chdir=terraform/email test`.
 
 ## Flux CD Bootstrap
 
@@ -828,7 +881,7 @@ preserved alongside `velotime:all`; the shared scope supplies the exact API audi
 when a service requests a token without specifying scopes.
 
 [`keycloak-clients`](applications/keycloak-clients/kustomization.yaml)
-manages the two service clients separately using the operator's
+manages the service clients separately using the operator's
 `KeycloakOIDCClient` v2alpha1 API.
 The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 **experimental** `client-admin-api:v2` feature, enabled in the Keycloak CR.
@@ -838,6 +891,7 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | `velotime.webui` | Public authorization code with S256 PKCE | None |
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
 | `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
+| `velotime.export.api` | Client credentials with the pod's service account token (`velotime-module-export-api`) | None |
 
 The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://development.veloti.me/signout-callback-oidc` redirects, with

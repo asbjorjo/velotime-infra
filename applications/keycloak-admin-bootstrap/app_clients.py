@@ -130,6 +130,7 @@ def reconcile(api, operator, uris, mode="full", accounts=()):
     mismatched += [key for key, value in wanted["attributes"].items() if actual.get("attributes", {}).get(key) != value]
     if mismatched:
         raise RuntimeError("Apps client verification failed")
+    service_clients.ensure_realm_roles(api, token)
     if mode == "mapped":
         pending = service_clients.ensure_role_scopes(api, token)
     else:

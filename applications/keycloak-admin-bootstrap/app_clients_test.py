@@ -20,6 +20,9 @@ class AppClientTests(unittest.TestCase):
 
     def request(self, method, path, token=None, payload=None):
         base = app_clients.CLIENTS_PATH
+        if path.startswith(f"/admin/realms/{app_clients.REALM}/roles/") and method == "GET":
+            # The service realm roles exist (service_clients_test covers creating them).
+            return {"name": path.rsplit("/", 1)[1]}
         if path == f"/admin/realms/{app_clients.REALM}/client-scopes":
             return [{"id": scope_id, "name": name} for name, scope_id in self.scopes.items()]
         if method == "GET" and path.startswith(base + "?"):

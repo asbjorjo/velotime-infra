@@ -40,6 +40,9 @@ class FluxLayoutTests(unittest.TestCase):
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
+    # The Export API's Service Bus credentials: development uses its managed identity, production (for now) the SAS
+    # connection string. Keycloak always uses the pod's service account token.
+    EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = False
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
@@ -342,6 +345,33 @@ class FluxLayoutTests(unittest.TestCase):
         }
         self.assertNotIn("velotime.timing.processor", clients)
 
+    def test_realm_email_reads_the_terraform_smtp_secrets(self):
+        resources = self.workloads["keycloak-admin-bootstrap"]
+        names = {(resource["kind"], resource["metadata"]["name"]) for resource in resources}
+        self.assertIn(("CronJob", "keycloak-realm-email"), names)
+        self.assertIn(("ExternalSecret", "keycloak-realm-email"), names)
+        secret = next(
+            resource for resource in resources
+            if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "keycloak-realm-email"
+        )
+        self.assertEqual(
+            {name: f"velotime-smtp-{name}" for name in ("host", "port", "username", "password", "from")},
+            {entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]},
+        )
+        job = next(
+            resource for resource in resources
+            if resource["kind"] == "CronJob" and resource["metadata"]["name"] == "keycloak-realm-email"
+        )
+        pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        self.assertEqual("keycloak-realm-email", volumes["smtp-credentials"]["secret"]["secretName"])
+        scripts = next(
+            resource for resource in resources
+            if resource["kind"] == "ConfigMap" and resource["metadata"]["name"] == volumes["scripts"]["configMap"]["name"]
+        )
+        self.assertIn("realm_email.py", scripts["data"])
+        self.assertEqual(["python3", "-B", "/scripts/realm_email.py"], pod["containers"][0]["command"])
+
     def test_webui_directory_client_secret_follows_its_keycloak_identity(self):
         secret = next(
             resource for resource in self.workloads["velotime-secrets"]
@@ -534,7 +564,14 @@ class FluxLayoutTests(unittest.TestCase):
             "STRAVA_CLIENT_SECRET": "keycloak-strava-client-secret",
             "STRAVA_WEBHOOK_VERIFY_TOKEN": "velotime-strava-webhook-verify-token",
             "EXPORT_KEY_RING_KEY": "velotime-export-key-ring-key",
+            **({
+                "AzureIdentity__ClientId": "velotime-azure-export-api-client-id",
+                "AzureIdentity__TenantId": "velotime-azure-tenant-id",
+            } if self.EXPORT_POD_IDENTITY else {
+                "ConnectionStrings__MessageBus": "velotime-messagebus",
+            }),
         })
+        self.assertNotIn("CLIENT_SECRET", spec["target"]["template"]["data"])
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
         self.assertIn('name         = "velotime-strava-webhook-verify-token"', vault)
         self.assertIn('name         = "velotime-export-key-ring-key"', vault)
@@ -684,6 +721,7 @@ class FluxLayoutTests(unittest.TestCase):
         }
         expected = {
             "velotime.statistics.processor": "statistics-processor",
+            "velotime.export.api": "export-api",
         }
         for client, role in expected.items():
             with self.subTest(client=client):
@@ -1404,6 +1442,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     AUTH_HOST = "auth.veloti.me"
     MESSAGEBUS_SAS = True
     STATISTICS_CLIENT_SECRET = True
+    EXPORT_POD_IDENTITY = False
     USER_DIRECTORY_CLIENT_SECRET = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",

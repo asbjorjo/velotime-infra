@@ -1,0 +1,98 @@
+# Realm email (forgot password, verification) through Scaleway Transactional Email (realm_email.py). Terraform
+# terraform/email writes the velotime-smtp-* vault secrets for every environment that sets email_domain, which each
+# environment running this must (the From address is no-reply@<email_domain>).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: keycloak-realm-email
+  namespace: keycloak
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: azure-keyvault
+  target:
+    name: keycloak-realm-email
+    creationPolicy: Owner
+  data:
+    - secretKey: host
+      remoteRef:
+        key: velotime-smtp-host
+    - secretKey: port
+      remoteRef:
+        key: velotime-smtp-port
+    - secretKey: username
+      remoteRef:
+        key: velotime-smtp-username
+    - secretKey: password
+      remoteRef:
+        key: velotime-smtp-password
+    - secretKey: from
+      remoteRef:
+        key: velotime-smtp-from
+---
+# Keycloak never returns the SMTP password, so each run writes the settings again; hourly keeps a rotated key at most
+# an hour behind the ExternalSecret's refresh.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-realm-email
+  namespace: keycloak
+spec:
+  schedule: "23 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reconcile
+              image: python:3.13.9-alpine3.22
+              command:
+                - python3
+                - -B
+                - /scripts/realm_email.py
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: operator-credentials
+                  mountPath: /credentials/operator
+                  readOnly: true
+                - name: smtp-credentials
+                  mountPath: /credentials/smtp
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: keycloak-admin-bootstrap
+            - name: operator-credentials
+              secret:
+                secretName: keycloak-admin
+            - name: smtp-credentials
+              secret:
+                secretName: keycloak-realm-email

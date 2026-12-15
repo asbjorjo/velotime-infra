@@ -22,5 +22,6 @@ spec:
                   value: >-
                     [
                     {"clientId": "velotime.statistics.processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
+                    {"clientId": "velotime.export.api", "serviceAccount": "velotime:velotime-module-export-api"},
                     {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"}
                     ]

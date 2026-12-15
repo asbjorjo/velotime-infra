@@ -47,6 +47,8 @@ spec:
                 - query-users
         - name: statistics-processor
           description: Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)
+        - name: export-api
+          description: Export API service account; maps to statistics.sessions.export and notifications.send (VeloTimer AccessRealmRoles)
     defaultDefaultClientScopes:
       - profile
       - email

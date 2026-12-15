@@ -39,6 +39,11 @@ azure_federated_identities = {
     subject          = "velotime.azure.timing-api"
     servicebus_roles = ["Azure Service Bus Data Sender"]
   }
+  # Auto-export: receives RidingSessionChangedV1 from velotime-statistics (subscription export).
+  export-api = {
+    subject          = "velotime.azure.export-api"
+    servicebus_roles = ["Azure Service Bus Data Receiver"]
+  }
   facilities-api = {
     subject          = "velotime.azure.facilities-api"
     servicebus_roles = ["Azure Service Bus Data Sender"]
@@ -49,3 +54,7 @@ azure_federated_identities = {
     servicebus_roles = ["Azure Service Bus Data Owner"]
   }
 }
+
+# Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.development.veloti.me. Keycloak reads
+# the velotime-smtp-* vault secrets (keycloak-realm-email in keycloak-admin-bootstrap).
+email_domain = "mail.development.veloti.me"

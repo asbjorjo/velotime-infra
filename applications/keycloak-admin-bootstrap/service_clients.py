@@ -15,11 +15,19 @@ CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
 ROLES_PATH = f"/admin/realms/{REALM}/roles"
 CLIENT_ROLE_SCOPES = {
     "velotime.statistics.processor": ("statistics-processor",),
+    "velotime.export.api": ("export-api",),
     "velotime.webui.directory": ("velotime-user-directory",),
     # Sign-in clients: VeloTime reads only the platform administrator role from realm_access; the rest comes from
     # the Access module.
     "velotime.webui": ("velotime-admin",),
     "velotime-apps": ("velotime-admin",),
+}
+# Realm roles service clients hold (serviceAccountRoles), created when missing. The realm import defines them too, but
+# Keycloak skips the import for an existing realm, so a role added later never reaches it, and the KeycloakOIDCClient
+# then fails ("Cannot assign role to the service account").
+SERVICE_REALM_ROLES = {
+    "statistics-processor": "Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)",
+    "export-api": "Export API service account; maps to statistics.sessions.export and notifications.send (VeloTimer AccessRealmRoles)",
 }
 # Client roles a client's tokens need, by the client that owns them. The WebUI calls the Keycloak account API with the
 # rider's token (linked accounts, username, account linking), which needs the account client's roles; without full
@@ -60,6 +68,25 @@ def realm_role(api, token, name):
         if error.status == 404:
             raise RuntimeError("A realm role a client scope needs is missing") from error
         raise
+
+
+def ensure_realm_roles(api, token):
+    """Creates the service clients' realm roles that are missing. Never changes or deletes an existing role."""
+    for name, description in SERVICE_REALM_ROLES.items():
+        path = f"{ROLES_PATH}/{quote(name, safe='')}"
+        try:
+            api.request("GET", path, token)
+            continue
+        except APIError as error:
+            if error.status != 404:
+                raise
+        api.request("POST", ROLES_PATH, token, payload={"name": name, "description": description})
+        try:
+            api.request("GET", path, token)
+        except APIError as error:
+            if error.status == 404:
+                raise RuntimeError("A service realm role was not created") from error
+            raise
 
 
 def client_role(api, token, owner, name):

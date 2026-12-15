@@ -32,6 +32,10 @@ cluster_node_groups = {
   main = { plan = "STARTER-2xCPU-8GB", count = 3 }
 }
 
+# Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.veloti.me. Keycloak reads the
+# velotime-smtp-* vault secrets (keycloak-realm-email in keycloak-admin-bootstrap).
+email_domain = "mail.veloti.me"
+
 # Keycloak-brokered Azure identities (VeloTimer docs/azure-workload-identity-plan.md), as on development: the Service Bus
 # hosts reach the namespace without SAS connection strings. Keycloak clients come from keycloak-admin-bootstrap
 # (clusters/production/applications/keycloak-admin-bootstrap). The SAS strings stay in the Secrets until these have run.
