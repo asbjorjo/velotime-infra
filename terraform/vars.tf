@@ -217,3 +217,15 @@ variable "email_domain" {
   description = "Transactional email sending domain under velotime_dns_zone (terraform/email, Scaleway TEM); empty sends no email and needs no Scaleway credentials."
   type        = string
 }
+
+variable "agent_registry_enabled" {
+  default     = false
+  description = "Create the agent image registry (terraform/agent-registry, VeloTimer docs/agent-registry-access-plan.md)."
+  type        = bool
+}
+
+variable "agent_registry_images" {
+  default     = []
+  description = "Agent image repositories shown to admins next to installation registry logins, e.g. agents/velotime-agent-x2."
+  type        = list(string)
+}

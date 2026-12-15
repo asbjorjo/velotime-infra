@@ -58,3 +58,9 @@ azure_federated_identities = {
 # Transactional email (terraform/email): Scaleway TEM sending from no-reply@mail.development.veloti.me. Keycloak reads
 # the velotime-smtp-* vault secrets (keycloak-realm-email in keycloak-admin-bootstrap).
 email_domain = "mail.development.veloti.me"
+
+# Agent image registry (VeloTimer docs/agent-registry-access-plan.md): operators pull agent images with a pull-only
+# login per installation, issued on its Agent access tab. List the agent repositories (under agents/) in
+# agent_registry_images so admins see what each login can pull.
+agent_registry_enabled = true
+agent_registry_images  = []

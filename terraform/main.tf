@@ -162,6 +162,22 @@ module "identity" {
   identities              = var.azure_federated_identities
 }
 
+# The agent image registry (VeloTimer docs/agent-registry-access-plan.md): installation logins are issued by the Timing
+# API's managed identity (timing-api in azure_federated_identities). Off unless the environment sets
+# agent_registry_enabled.
+module "agent_registry" {
+  source = "./agent-registry"
+
+  enabled                    = var.agent_registry_enabled
+  basename                   = var.basename
+  location                   = var.azure_location
+  resource_group_name        = module.keyvault.resource_group_name
+  key_vault_id               = module.keyvault.vault_id
+  images                     = var.agent_registry_images
+  assign_login_manager       = contains(keys(var.azure_federated_identities), "timing-api")
+  login_manager_principal_id = lookup(module.identity.principal_ids, "timing-api", null)
+}
+
 # Transactional email from our own domain through Scaleway TEM (password resets and verification from Keycloak first).
 # Off unless the environment sets email_domain.
 module "email" {

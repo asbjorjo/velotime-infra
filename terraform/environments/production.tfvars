@@ -64,3 +64,9 @@ azure_federated_identities = {
     servicebus_roles = ["Azure Service Bus Data Owner"]
   }
 }
+
+# Agent image registry (VeloTimer docs/agent-registry-access-plan.md): operators pull agent images with a pull-only
+# login per installation, issued on its Agent access tab. List the agent repositories (under agents/) in
+# agent_registry_images so admins see what each login can pull.
+agent_registry_enabled = true
+agent_registry_images  = []

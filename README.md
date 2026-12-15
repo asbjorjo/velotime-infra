@@ -501,6 +501,22 @@ Pull requests from forks run the same format check as other pull requests and do
 
 Configure required reviewers on the `production` GitHub Environment; it is the only production gate.
 
+### Agent image registry (`terraform/agent-registry`)
+
+Operators who run a timing agent pull its image with their installation's own pull-only login, issued and revoked on
+the installation's **Agent access** tab (VeloTimer `docs/agent-registry-access-plan.md`). With `agent_registry_enabled`
+Terraform creates, per environment:
+
+- a Basic Azure Container Registry `velotime<basename>agents` (no admin user, no anonymous pulls) for agent images only,
+  under `agents/`;
+- scope map `agents-pull` (pull and list tags) for installation logins, and `agents-push` with token `ci-push` for the
+  agent repositories' CI (password in vault `velotime-agent-registry-push-password`; rotate with
+  `-replace='module.agent_registry.azurerm_container_registry_token_password.push[0]'`);
+- the custom role "VeloTime agent registry login manager (<basename>)" on the registry, assigned to the `timing-api`
+  managed identity from `terraform/identity`: it can create and delete tokens and generate their passwords, nothing else;
+- vault secrets `velotime-agent-registry-id`, `-login-server` and `-repositories` (`agent_registry_images`), which the
+  `module-timing-api` ExternalSecret adds as `AgentRegistry__*`. Apply Terraform before Flux syncs that Secret.
+
 ### Keycloak-brokered Azure identities (`terraform/identity`)
 
 Pods reach Azure without stored secrets through Keycloak (VeloTimer `docs/azure-workload-identity-plan.md`). UKS issues
