@@ -201,3 +201,15 @@ variable "dns_client_id" {
   description = "Client ID of the DNS service principal, stored in the vault as velotime-dns-azure-client-id."
   type        = string
 }
+
+variable "write_gateway_ipv4" {
+  default     = false
+  description = "Write the gateway floating IPv4 to the vault as velotime-gateway-ipv4 (production)."
+  type        = bool
+}
+
+variable "gateway_ipv4" {
+  default     = ""
+  description = "Gateway load balancer floating IPv4, stored as velotime-gateway-ipv4 when write_gateway_ipv4 is set."
+  type        = string
+}

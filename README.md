@@ -739,7 +739,7 @@ clusters, plus production-only checks. The differences:
   audience and `oidcAudience`/`oidcAuthority` follow them. external-dns uses
   `txtOwnerId: production`, so the two clusters never fight over records in the shared zone.
 - **`veloti.me` apex.** A zone apex cannot be a CNAME, so Terraform owns the `veloti.me` A record
-  (`velotime_apex_ipv4`, the gateway load balancer's IP) and production external-dns skips the bare name with
+  (pointing at the gateway's floating IP, see Fixed gateway IP) and production external-dns skips the bare name with
   `regex-domain-filter`/`regex-domain-exclusion`, while it keeps publishing the other `veloti.me` hosts. The
   certificate lists `veloti.me` and validates it over DNS-01 (it was covered before the cut-over, while the record
   still pointed at v1): HTTP-01
@@ -754,15 +754,16 @@ clusters, plus production-only checks. The differences:
   IPv4 address, so that address must not change. UpCloud load balancers take dedicated floating IPv4 addresses
   (`ip_addresses` in the CCM annotation, `clusters/production/infrastructure/gateway/patch-upcloud-annotations.yaml`),
   and an address with `release_policy: keep` stays in the account when the load balancer is deleted, so a recreated
-  load balancer gets the same address back. The address the load balancer was created with is a system-provisioned
-  one with `release_policy: release`; Terraform adopts it (`upcloud_floating_ip_address.gateway`, `gateway_ipv4` in
-  `production.tfvars`, import block) and sets `keep`. Terraform owns only the release policy, the CCM attaches the
-  address, and `prevent_destroy` stops a destroy from releasing it.
+  load balancer gets the same address back. Terraform owns the address (`upcloud_floating_ip_address.gateway`,
+  `gateway_floating_ip = true` in `production.tfvars`; UpCloud picks the address in `zone`) and nothing hard-codes
+  it: both apex A records take it from the resource, and Terraform writes it to the vault as `velotime-gateway-ipv4`,
+  which `gateway-vars` renders into `flux-system/gateway-vars` for the `gateway` Kustomization to substitute into the
+  annotation (`${GATEWAY_IPV4}`). The CCM attaches the address. The current address (145.225.93.61) is the one the
+  load balancer was first created with, adopted on 2026-12-15.
 
-  Keep the annotation's address equal to `gateway_ipv4`, `velotime_apex_ipv4` and `skating_apex_ipv4`. If the load
-  balancer is deleted (for example the gateway Service is recreated), the kept address shows as a detached floating
-  IP and the CCM attaches it to the new load balancer. Development keeps a changing address: its hosts are CNAMEs that
-  external-dns follows.
+  `prevent_destroy` stops a plan from releasing the address. Moving production to another zone replaces it: remove
+  `prevent_destroy` for that apply, and the apex records, the vault secret and the annotation all follow the new
+  address. Development keeps a changing address: its hosts are CNAMEs that external-dns follows.
 - **Secrets.** The `azure-keyvault` store reads `velotime-production`, the vault the production core deployment
   creates. It needs every secret name development reads (see Azure Key Vault above), including the ones
   Terraform does not write, such as the Service Bus connection strings.

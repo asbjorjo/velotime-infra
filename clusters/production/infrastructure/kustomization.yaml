@@ -3,5 +3,6 @@ kind: Kustomization
 resources:
   - ../../../infrastructure
   - cert-manager-dns01-secrets/flux-kustomization.yaml
+  - gateway-vars/flux-kustomization.yaml
 patches:
   - path: component-paths.yaml

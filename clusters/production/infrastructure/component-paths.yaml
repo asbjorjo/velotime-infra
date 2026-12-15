@@ -29,6 +29,16 @@ metadata:
   namespace: flux-system
 spec:
   path: ./clusters/production/infrastructure/gateway
+  # The load balancer annotation takes the Terraform-owned floating IPv4 from gateway-vars. The list repeats the base
+  # dependencies, because a patch replaces it.
+  dependsOn:
+    - name: gateway-api-crds
+    - name: cert-manager-issuer
+    - name: gateway-vars
+  postBuild:
+    substituteFrom:
+      - kind: Secret
+        name: gateway-vars
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
