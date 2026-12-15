@@ -521,6 +521,14 @@ Production (`agent_registry_owner = true`) creates, in `velotime-infra-productio
   tenant ID, `allow-no-subscriptions: true`) and exchanges its Entra token at
   `https://velotimeagents.azurecr.io/oauth2/exchange` for a `docker login` (user
   `00000000-0000-0000-0000-000000000000`); `az acr login` would also need a control-plane role, so it is not used.
+- when there is at least one push repository, a storage account `velotimeagents` (`examples_account_name`) for the
+  agents' deploy examples (each agent repository's `deploy/` folder as `.tar.gz` and `.zip`), so operators can download
+  them while the repositories and images stay private. Each agent gets a container named after its image (e.g.
+  `velotime-agent-x2`) with anonymous blob reads (no listing), and its push identity gets "Storage Blob Data
+  Contributor" on that container only. The agent repositories' Deploy Examples workflow uploads
+  `<channel or version>/<image>-deploy.{tar.gz,zip}`; set each repository's `agent-images` environment variable
+  `DEPLOY_EXAMPLES_URL` to its entry in the `agent_registry_examples_urls` output (e.g.
+  `https://velotimeagents.blob.core.windows.net/velotime-agent-x2`).
 
 Every environment with `agent_registry_enabled` adds the following. Development looks the registry up by name; the
 environments deploy in parallel, so until production has created it development writes blank vault values (the Timing

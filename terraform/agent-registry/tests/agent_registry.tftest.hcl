@@ -33,6 +33,18 @@ mock_provider "azurerm" {
     }
   }
 
+  mock_resource "azurerm_storage_account" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.Storage/storageAccounts/velotimetestagents"
+    }
+  }
+
+  mock_resource "azurerm_storage_container" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-test/providers/Microsoft.Storage/storageAccounts/velotimetestagents/blobServices/default/containers/velotime-agent"
+    }
+  }
+
   mock_resource "azurerm_role_definition" {
     defaults = {
       role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000003/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000009"
@@ -247,4 +259,67 @@ run "ci_push_identities_push_only_their_own_image_through_github_oidc" {
     condition     = length(azurerm_role_assignment.push) == 2 && length(azurerm_federated_identity_credential.push) == 2
     error_message = "Both agent repositories get a credential and a role."
   }
+}
+
+run "deploy_examples_are_public_read_and_each_ci_identity_writes_only_its_own" {
+  command = plan
+
+  variables {
+    enabled               = true
+    owner                 = true
+    examples_account_name = "velotimetestagents"
+    push_repositories = {
+      "VeloTime.X2" = { github_repository_id = 1001, repository = "agents/velotime-agent-x2" }
+      "VeloTime.P3" = { github_repository_id = 1002, repository = "agents/velotime-agent-p3" }
+    }
+  }
+
+  assert {
+    condition = (azurerm_storage_account.examples[0].name == "velotimetestagents" && azurerm_storage_account.examples[0].allow_nested_items_to_be_public
+    && azurerm_storage_account.examples[0].min_tls_version == "TLS1_2" && azurerm_storage_account.examples[0].https_traffic_only_enabled)
+    error_message = "One HTTPS-only account whose containers may be public."
+  }
+
+  assert {
+    condition     = azurerm_storage_container.examples["VeloTime.X2"].name == "velotime-agent-x2" && azurerm_storage_container.examples["VeloTime.P3"].name == "velotime-agent-p3"
+    error_message = "Each agent gets a container named after its image."
+  }
+
+  assert {
+    condition     = alltrue([for container in azurerm_storage_container.examples : container.container_access_type == "blob"])
+    error_message = "Anonymous reads of blobs only; nobody can list the containers."
+  }
+
+  assert {
+    condition = alltrue([for name, assignment in azurerm_role_assignment.examples :
+      assignment.role_definition_name == "Storage Blob Data Contributor"
+    && assignment.principal_id == azurerm_user_assigned_identity.push[name].principal_id])
+    error_message = "Each CI identity writes its own container (the scope is its container's ID)."
+  }
+}
+
+run "no_examples_account_without_push_repositories" {
+  command = plan
+
+  variables {
+    enabled = true
+    owner   = true
+  }
+
+  assert {
+    condition     = length(azurerm_storage_account.examples) == 0
+    error_message = "Without agent repositories there is nothing to publish."
+  }
+}
+
+run "rejects_bad_examples_account_names" {
+  command = plan
+
+  variables {
+    enabled               = true
+    owner                 = true
+    examples_account_name = "VeloTime-Agents"
+  }
+
+  expect_failures = [var.examples_account_name]
 }
