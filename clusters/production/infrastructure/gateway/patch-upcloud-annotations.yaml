@@ -12,15 +12,14 @@ spec:
       # A node leaves rotation after 2 failed checks 3 s apart and returns after 2 good ones. Setting properties
       # replaces the CCM defaults, so timeout_server and timeout_tunnel repeat them (tunnel keeps WebSockets and SSE
       # open for an hour).
-      # ip_addresses pins the public IPv4 the veloti.me and skati.me apex A records point at (velotime_apex_ipv4 and
-      # skating_apex_ipv4 in terraform/environments/production.tfvars). Terraform keeps the address (gateway_ipv4,
-      # release_policy "keep", README "Fixed gateway IP"), so it survives the load balancer being deleted and a
-      # recreated load balancer takes the same address back.
+      # ip_addresses pins the gateway's floating IPv4, which Terraform owns (upcloud_floating_ip_address.gateway,
+      # release_policy "keep", README "Fixed gateway IP") and the skati.me and veloti.me apex A records point at.
+      # GATEWAY_IPV4 comes from the gateway-vars Secret (postBuild.substituteFrom).
       service.beta.kubernetes.io/upcloud-load-balancer-config: |
         {
           "plan": "essentials",
           "ip_addresses": [
-            {"network_name": "public-IPv4", "address": "145.225.93.61"}
+            {"network_name": "public-IPv4", "address": "${GATEWAY_IPV4}"}
           ],
           "frontends": [
             {"name": "port-80", "mode": "tcp", "port": 80},

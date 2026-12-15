@@ -1862,23 +1862,31 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         self.assertRegex(tfvars, r"(?m)^cluster_replay_node_group\s*=\s*true$")
         self.assertNotIn("cluster_replay_node_group", (ROOT / "terraform/environments/development.tfvars").read_text())
 
-    def test_production_gateway_pins_the_apex_address(self):
-        # The apex A records can't follow a changing load balancer address (owner, 2026-12-15): the gateway pins it.
+    def test_production_gateway_pins_the_terraform_floating_ip(self):
+        # The apex A records can't follow a changing load balancer address (owner, 2026-12-15): Terraform owns a
+        # floating IP, and the gateway annotation takes it from the vault through gateway-vars, never hard-coded.
         gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
         config = json.loads(
             gateway["spec"]["infrastructure"]["annotations"]["service.beta.kubernetes.io/upcloud-load-balancer-config"]
         )
-        pinned = [entry["address"] for entry in config["ip_addresses"]]
-        self.assertEqual(["public-IPv4"], sorted({entry["network_name"] for entry in config["ip_addresses"]}))
+        self.assertEqual(config["ip_addresses"], [{"network_name": "public-IPv4", "address": "${GATEWAY_IPV4}"}])
+        gate = self.components["gateway"][1]["spec"]
+        self.assertEqual(gate["postBuild"]["substituteFrom"], [{"kind": "Secret", "name": "gateway-vars"}])
+        self.assertEqual(
+            [entry["name"] for entry in gate["dependsOn"]], ["gateway-api-crds", "cert-manager-issuer", "gateway-vars"]
+        )
+        (secret,) = [r for r in self.workloads["gateway-vars"] if r["kind"] == "ExternalSecret"]
+        self.assertEqual(
+            ("flux-system", "gateway-vars"), (secret["metadata"]["namespace"], secret["spec"]["target"]["name"])
+        )
+        self.assertEqual(
+            {entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]},
+            {"GATEWAY_IPV4": "velotime-gateway-ipv4"},
+        )
         tfvars = (ROOT / "terraform/environments/production.tfvars").read_text()
-        gateway_ipv4 = re.search(r'(?m)^gateway_ipv4\s*=\s*"([^"]+)"$', tfvars)
-        self.assertIsNotNone(gateway_ipv4)
-        self.assertEqual(pinned, [gateway_ipv4.group(1)])
-        for name in ("velotime_apex_ipv4", "skating_apex_ipv4"):
-            with self.subTest(record=name):
-                match = re.search(rf"(?m)^{name}\s*=\s*\[(.*)\]$", tfvars)
-                self.assertIsNotNone(match)
-                self.assertEqual(sorted(pinned), sorted(re.findall(r'"([^"]+)"', match.group(1))))
+        self.assertRegex(tfvars, r"(?m)^gateway_floating_ip\s*=\s*true$")
+        self.assertNotRegex(tfvars, r"(?m)^[a-z_]*ipv4\s*=")
+        self.assertIn('name         = "velotime-gateway-ipv4"', (ROOT / "terraform/keyvault/main.tf").read_text())
 
     def test_production_replay_node_sizer(self):
         gate = self.gates["replay-nodes"]["spec"]

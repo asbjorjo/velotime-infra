@@ -129,6 +129,9 @@ module "keyvault" {
   dns_subscription_id     = module.dns_identity.subscription_id
   dns_resource_group_name = module.dns_identity.resource_group_name
   dns_client_id           = module.dns_identity.client_id
+
+  write_gateway_ipv4 = var.gateway_floating_ip
+  gateway_ipv4       = var.gateway_floating_ip ? upcloud_floating_ip_address.gateway[0].ip_address : ""
 }
 
 # The service principal external-dns and cert-manager's DNS-01 solver use for the public DNS zones. Its client
@@ -171,29 +174,17 @@ module "email" {
   key_vault_id            = module.keyvault.vault_id
 }
 
-# The skating host's apex record (VeloTimer docs/multi-sport-plan.md). A zone apex cannot be a CNAME and external-dns
-# reads target overrides only from the Gateway, so production external-dns leaves skati.me out and this A record points
-# it at the gateway load balancer's IP. The zone was created by hand; Terraform only manages this record. Unset
-# (development) creates nothing.
-resource "azurerm_dns_a_record" "skating_apex" {
-  count = length(var.skating_apex_ipv4) > 0 ? 1 : 0
-
-  name                = "@"
-  zone_name           = var.skating_dns_zone
-  resource_group_name = var.dns_resource_group_name
-  ttl                 = 300
-  records             = var.skating_apex_ipv4
-}
-
-# The production gateway load balancer's public IPv4, which the apex records above and below point at. The UpCloud CCM
-# created it with the load balancer (release_policy "release"); the import adopts it and Terraform sets "keep", so the
-# address stays in the account if the load balancer is deleted, and the gateway's ip_addresses annotation
-# (clusters/production/infrastructure/gateway/patch-upcloud-annotations.yaml) attaches it to a recreated one.
-# Terraform only owns the release policy: the CCM attaches the address. prevent_destroy guards the address, because
-# destroying the resource would release it. Unset (development) creates and imports nothing.
+# The production gateway load balancer's public IPv4. UpCloud picks the address; the apex records below and the
+# gateway's ip_addresses annotation (clusters/production/infrastructure/gateway/patch-upcloud-annotations.yaml, through
+# the velotime-gateway-ipv4 vault secret) follow it. release_policy "keep" leaves the address in the account if the
+# load balancer is deleted, so a recreated load balancer gets it back. Terraform owns the address and its release
+# policy; the UpCloud CCM attaches it. prevent_destroy guards it, because destroying the resource releases the address:
+# moving to another zone replaces it, so remove prevent_destroy for that apply and every consumer follows the new
+# address. Off (development) creates nothing.
 resource "upcloud_floating_ip_address" "gateway" {
-  count = var.gateway_ipv4 != "" ? 1 : 0
+  count = var.gateway_floating_ip ? 1 : 0
 
+  zone           = var.zone
   release_policy = "keep"
 
   lifecycle {
@@ -201,29 +192,28 @@ resource "upcloud_floating_ip_address" "gateway" {
   }
 }
 
-import {
-  for_each = var.gateway_ipv4 != "" ? toset(["existing"]) : toset([])
-  to       = upcloud_floating_ip_address.gateway[0]
-  id       = var.gateway_ipv4
+# The skating host's apex record (VeloTimer docs/multi-sport-plan.md). A zone apex cannot be a CNAME and external-dns
+# reads target overrides only from the Gateway, so production external-dns leaves skati.me out and this A record points
+# it at the gateway's floating IP. The zone was created by hand; Terraform only manages this record.
+resource "azurerm_dns_a_record" "skating_apex" {
+  count = var.gateway_floating_ip ? 1 : 0
+
+  name                = "@"
+  zone_name           = var.skating_dns_zone
+  resource_group_name = var.dns_resource_group_name
+  ttl                 = 300
+  records             = [upcloud_floating_ip_address.gateway[0].ip_address]
 }
 
 # The v1 cut-over host's apex record, handled like skati.me's: a zone apex cannot be a CNAME, so production
 # external-dns excludes the bare veloti.me name (its subdomains stay managed there) and this A record points it at
-# the gateway load balancer's IP. The zone and the record were created by hand for VeloTimer v1; the import adopts the
-# existing record instead of failing on it, and is a no-op once the record is in state. Unset (development) creates
-# and imports nothing.
+# the gateway's floating IP. The zone and the record were created by hand for VeloTimer v1 and imported on 2026-12-10.
 resource "azurerm_dns_a_record" "velotime_apex" {
-  count = length(var.velotime_apex_ipv4) > 0 ? 1 : 0
+  count = var.gateway_floating_ip ? 1 : 0
 
   name                = "@"
   zone_name           = var.velotime_dns_zone
   resource_group_name = var.dns_resource_group_name
   ttl                 = 300
-  records             = var.velotime_apex_ipv4
-}
-
-import {
-  for_each = length(var.velotime_apex_ipv4) > 0 ? toset(["existing"]) : toset([])
-  to       = azurerm_dns_a_record.velotime_apex[0]
-  id       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${var.dns_resource_group_name}/providers/Microsoft.Network/dnsZones/${var.velotime_dns_zone}/A/@"
+  records             = [upcloud_floating_ip_address.gateway[0].ip_address]
 }

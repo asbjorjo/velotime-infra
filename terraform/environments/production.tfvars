@@ -17,13 +17,9 @@ servicebus_location              = "norwayeast"
 # PgBouncer pools: 100 server connections for velotimedb, 10 for Keycloak (owner, 2026-12-05).
 database_velotime_pool_size = 100
 database_keycloak_pool_size = 10
-# skati.me apex A record: the production gateway load balancer lb-0a5c6fb40e3246e4a47ab07ec71ad248-1.upcloudlb.com.
-# The address is pinned in the gateway's ip_addresses and kept by gateway_ipv4 (README "Fixed gateway IP"): keep them equal.
-skating_apex_ipv4 = ["145.225.93.61"]
-# veloti.me apex A record: the same gateway load balancer since the v1 cut-over (VeloTimer v1 was 51.120.98.195).
-velotime_apex_ipv4 = ["145.225.93.61"]
-# Gateway load balancer address: adopted with release_policy keep, so a recreated load balancer gets it back.
-gateway_ipv4 = "145.225.93.61"
+# Gateway load balancer floating IPv4 (README "Fixed gateway IP"): UpCloud picks it, release_policy keep, and the
+# skati.me and veloti.me apex A records point at it. Adopted 2026-12-15 (145.225.93.61, VeloTimer v1 was 51.120.98.195).
+gateway_floating_ip = true
 # Replay node group: 0 nodes while idle, up to 2 while Timing/Statistics replay pods run (clusters/production/replay-nodes).
 cluster_replay_node_group = true
 # Starter 4 vCPU/8 GB (owner, 2026-12-11): one node holds all six replay pods (3 x 512Mi + 3 x 512Mi/250m CPU),

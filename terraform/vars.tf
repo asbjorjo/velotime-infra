@@ -185,28 +185,16 @@ variable "skating_dns_zone" {
   type        = string
 }
 
-variable "skating_apex_ipv4" {
-  default     = []
-  description = "IPv4 addresses of the gateway load balancer for the skating host's apex A record; empty creates none. The production address is pinned on the load balancer (README \"Fixed gateway IP\")."
-  type        = list(string)
-}
-
-variable "gateway_ipv4" {
-  default     = ""
-  description = "Public IPv4 of the gateway load balancer that Terraform adopts and keeps (release_policy keep); empty manages none. Must equal the address in the gateway's ip_addresses annotation."
-  type        = string
+variable "gateway_floating_ip" {
+  default     = false
+  description = "Give the gateway load balancer a Terraform-owned floating IPv4 (release_policy keep) and point the skati.me and veloti.me apex A records at it; false (development) creates none."
+  type        = bool
 }
 
 variable "velotime_dns_zone" {
   default     = "veloti.me"
   description = "Azure DNS zone of the main VeloTime host (VeloTimer v1's domain until the cut-over)."
   type        = string
-}
-
-variable "velotime_apex_ipv4" {
-  default     = []
-  description = "IPv4 addresses for the main host's apex A record; empty creates none. Setting it imports the existing hand-made record. The production address is pinned on the load balancer (README \"Fixed gateway IP\")."
-  type        = list(string)
 }
 
 variable "azure_federation_issuer" {

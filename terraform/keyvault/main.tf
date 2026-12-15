@@ -364,3 +364,14 @@ resource "azurerm_key_vault_secret" "export_key_ring_key" {
   key_vault_id = azurerm_key_vault.instance.id
   depends_on   = [time_sleep.rbac_propagation]
 }
+
+# The production gateway's floating IPv4 for its ip_addresses annotation: the gateway-vars ExternalSecret renders it
+# into flux-system/gateway-vars, which the gateway Kustomization substitutes (postBuild.substituteFrom).
+resource "azurerm_key_vault_secret" "gateway_ipv4" {
+  count = var.write_gateway_ipv4 ? 1 : 0
+
+  name         = "velotime-gateway-ipv4"
+  value        = var.gateway_ipv4
+  key_vault_id = azurerm_key_vault.instance.id
+  depends_on   = [time_sleep.rbac_propagation]
+}
