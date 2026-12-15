@@ -13,8 +13,8 @@ spec:
       # replaces the CCM defaults, so timeout_server and timeout_tunnel repeat them (tunnel keeps WebSockets and SSE
       # open for an hour).
       # ip_addresses pins the public IPv4 the veloti.me and skati.me apex A records point at (velotime_apex_ipv4 and
-      # skating_apex_ipv4 in terraform/environments/production.tfvars). The address has release_policy "keep" (set by
-      # hand through the UpCloud API, README "Fixed gateway IP"), so it survives the load balancer being deleted and a
+      # skating_apex_ipv4 in terraform/environments/production.tfvars). Terraform keeps the address (gateway_ipv4,
+      # release_policy "keep", README "Fixed gateway IP"), so it survives the load balancer being deleted and a
       # recreated load balancer takes the same address back.
       service.beta.kubernetes.io/upcloud-load-balancer-config: |
         {
