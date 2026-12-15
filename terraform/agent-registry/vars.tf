@@ -34,7 +34,7 @@ variable "repositories" {
 }
 
 variable "images" {
-  description = "Image repositories shown to admins on the Agent access tab, e.g. agents/velotime-agent-x2. Display only."
+  description = "Images shown to admins on the Agent access tab, with the tag to run, e.g. agents/velotime-agent-x2:latest. Display only."
   type        = list(string)
   default     = []
 }

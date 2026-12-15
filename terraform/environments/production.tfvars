@@ -67,6 +67,7 @@ azure_federated_identities = {
 
 # Agent image registry (VeloTimer docs/agent-registry-access-plan.md): operators pull agent images with a pull-only
 # login per installation, issued on its Agent access tab. List the agent repositories (under agents/) in
-# agent_registry_images so admins see what each login can pull.
+# agent_registry_images (with the tag to run: alpha on development, latest on production) so admins see what each
+# login can pull.
 agent_registry_enabled = true
-agent_registry_images  = []
+agent_registry_images  = ["agents/velotime-agent-x2:latest", "agents/velotime-agent-p3:latest"]
