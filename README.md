@@ -515,8 +515,9 @@ Production (`agent_registry_owner = true`) creates, in `velotime-infra-productio
   agent repositories' CI (password in production's vault as `velotime-agent-registry-push-password`; rotate with
   `-replace='module.agent_registry.azurerm_container_registry_token_password.push[0]'`).
 
-Every environment with `agent_registry_enabled` (development finds the registry by name, so apply production first)
-adds:
+Every environment with `agent_registry_enabled` adds the following. Development looks the registry up by name; the
+environments deploy in parallel, so until production has created it development writes blank vault values (the Timing
+API then says no registry is set up) and completes on its next apply:
 
 - the custom role "VeloTime agent registry login manager (<basename>)" on the registry, assigned to its `timing-api`
   managed identity from `terraform/identity`: it can create and delete tokens and generate their passwords, nothing

@@ -1,8 +1,14 @@
 mock_provider "azurerm" {
-  mock_data "azurerm_container_registry" {
+  mock_data "azurerm_resources" {
     defaults = {
-      id           = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-production/providers/Microsoft.ContainerRegistry/registries/velotimeagents"
-      login_server = "velotimeagents.azurecr.io"
+      resources = [{
+        id                  = "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/velotime-infra-production/providers/Microsoft.ContainerRegistry/registries/velotimeagents"
+        name                = "velotimeagents"
+        resource_group_name = "velotime-infra-production"
+        type                = "Microsoft.ContainerRegistry/registries"
+        location            = "swedencentral"
+        tags                = {}
+      }]
     }
   }
 
@@ -150,6 +156,39 @@ run "other_environments_use_the_shared_registry_with_their_own_prefix" {
   assert {
     condition     = azurerm_role_assignment.login_manager[0].scope == azurerm_key_vault_secret.registry_id[0].value && azurerm_key_vault_secret.token_prefix[0].value == "agent-dev-"
     error_message = "The environment's Timing API manages logins on the shared registry under its own prefix."
+  }
+
+  assert {
+    condition     = azurerm_key_vault_secret.login_server[0].value == "velotimeagents.azurecr.io"
+    error_message = "The login server follows from the registry name."
+  }
+}
+
+run "other_environments_wait_for_the_registry_without_failing" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_resources.shared
+    values = {
+      resources = []
+    }
+  }
+
+  variables {
+    enabled                    = true
+    token_prefix               = "agent-dev-"
+    assign_login_manager       = true
+    login_manager_principal_id = "00000000-0000-0000-0000-000000000007"
+  }
+
+  assert {
+    condition     = length(azurerm_role_definition.login_manager) == 0 && length(azurerm_role_assignment.login_manager) == 0
+    error_message = "No role until production has created the registry."
+  }
+
+  assert {
+    condition     = azurerm_key_vault_secret.registry_id[0].value == " " && azurerm_key_vault_secret.login_server[0].value == " "
+    error_message = "The vault gets blanks, so the Timing API's Secret still syncs and reports no registry."
   }
 }
 

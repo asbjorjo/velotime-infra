@@ -5,22 +5,31 @@
 # cluster runs.
 #
 # There is one registry for all environments (development runs the alpha tags, production latest). The owning
-# environment (owner = true, production) creates it with its scope maps and CI push token; the others find it by name
-# and only add their Timing API's role and their vault values. Each environment's logins carry its own token_prefix.
-# Nothing is created unless enabled.
+# environment (owner = true, production) creates it with its scope maps and CI push token; the others look it up by
+# name and only add their Timing API's role and their vault values. Each environment's logins carry its own
+# token_prefix. The environments deploy in parallel, so a lookup that finds no registry yet is not an error: the vault
+# then gets blank values (the Timing API reports the registry as not set up) and the next apply after production's
+# completes the setup. Nothing is created unless enabled.
 
 locals {
   count       = var.enabled ? 1 : 0
   owner_count = var.enabled && var.owner ? 1 : 0
   user_count  = var.enabled && !var.owner ? 1 : 0
 
-  registry_id           = var.enabled ? (var.owner ? azurerm_container_registry.agents[0].id : data.azurerm_container_registry.shared[0].id) : null
-  registry_login_server = var.enabled ? (var.owner ? azurerm_container_registry.agents[0].login_server : data.azurerm_container_registry.shared[0].login_server) : null
+  shared = var.enabled && !var.owner ? one(data.azurerm_resources.shared[0].resources) : null
+  # True once the registry exists: always for the owner, after the owner's apply for the others.
+  available    = var.enabled && (var.owner || local.shared != null)
+  usable_count = local.available ? 1 : 0
+
+  registry_id           = !local.available ? null : (var.owner ? azurerm_container_registry.agents[0].id : local.shared.id)
+  registry_login_server = !local.available ? null : (var.owner ? azurerm_container_registry.agents[0].login_server : "${var.registry_name}.azurecr.io")
 }
 
-data "azurerm_container_registry" "shared" {
+# A list lookup, unlike azurerm_container_registry's data source, finds nothing instead of failing.
+data "azurerm_resources" "shared" {
   count = local.user_count
 
+  type                = "Microsoft.ContainerRegistry/registries"
   name                = var.registry_name
   resource_group_name = var.registry_resource_group_name
 }
@@ -98,7 +107,7 @@ resource "azurerm_container_registry_token_password" "push" {
 # scope maps or reach any other resource. Token permissions cannot be limited by name, so each environment's Timing API
 # could manage the other's logins; they only ever pull agent images, which is accepted (owner, 2026-12-15).
 resource "azurerm_role_definition" "login_manager" {
-  count = local.count
+  count = local.usable_count
 
   name        = "VeloTime agent registry login manager (${var.basename})"
   scope       = local.registry_id
@@ -121,7 +130,7 @@ resource "azurerm_role_definition" "login_manager" {
 }
 
 resource "azurerm_role_assignment" "login_manager" {
-  count = var.enabled && var.assign_login_manager ? 1 : 0
+  count = local.available && var.assign_login_manager ? 1 : 0
 
   scope                            = local.registry_id
   role_definition_id               = azurerm_role_definition.login_manager[0].role_definition_resource_id
@@ -133,8 +142,9 @@ resource "azurerm_role_assignment" "login_manager" {
 resource "azurerm_key_vault_secret" "registry_id" {
   count = local.count
 
-  name         = "velotime-agent-registry-id"
-  value        = local.registry_id
+  name = "velotime-agent-registry-id"
+  # Key Vault refuses empty values; the Timing API treats a blank as not configured.
+  value        = coalesce(local.registry_id, " ")
   key_vault_id = var.key_vault_id
 }
 
@@ -142,7 +152,7 @@ resource "azurerm_key_vault_secret" "login_server" {
   count = local.count
 
   name         = "velotime-agent-registry-login-server"
-  value        = local.registry_login_server
+  value        = coalesce(local.registry_login_server, " ")
   key_vault_id = var.key_vault_id
 }
 
