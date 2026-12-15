@@ -3,5 +3,4 @@ kind: Kustomization
 resources:
   - export-api.yaml
   - statistics-processor.yaml
-  - timing-processor.yaml
   - webui-directory.yaml

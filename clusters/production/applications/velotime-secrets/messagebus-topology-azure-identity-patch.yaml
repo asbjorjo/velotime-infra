@@ -1,0 +1,20 @@
+# Managed identity for the topology hook job's Service Bus connection (VeloTimer docs/azure-workload-identity-plan.md),
+# written to the vault by terraform/identity. Apply Terraform first: a missing vault key stops this Secret's refresh.
+- op: add
+  path: /spec/target/template/data/AzureIdentity__ClientId
+  value: "{{ .AzureIdentity__ClientId }}"
+- op: add
+  path: /spec/target/template/data/AzureIdentity__TenantId
+  value: "{{ .AzureIdentity__TenantId }}"
+- op: add
+  path: /spec/data/-
+  value:
+    secretKey: AzureIdentity__ClientId
+    remoteRef:
+      key: velotime-azure-messagebus-topology-client-id
+- op: add
+  path: /spec/data/-
+  value:
+    secretKey: AzureIdentity__TenantId
+    remoteRef:
+      key: velotime-azure-tenant-id

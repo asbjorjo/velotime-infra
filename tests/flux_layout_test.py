@@ -44,8 +44,6 @@ class FluxLayoutTests(unittest.TestCase):
     # connection string. Keycloak always uses the pod's service account token.
     EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = False
-    # The Timing processor calls no VeloTime API since VeloTime 2.9.0, so development dropped its Keycloak client.
-    TIMING_PROCESSOR_CLIENT = False
     # Development runs no standalone database, node or cluster telemetry collector.
     STANDALONE_COLLECTORS = ()
     # Other production-only root Kustomizations with no dependants.
@@ -332,19 +330,20 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in keys)
         self.assertEqual(self.STATISTICS_CLIENT_SECRET, "CLIENT_SECRET" in template)
 
-    def test_timing_processor_keycloak_client_and_secret_go_together(self):
+    def test_timing_processor_has_no_keycloak_client(self):
+        # The Timing processor calls no VeloTime API since VeloTime 2.9.0 (VeloTimer #445).
         secret = next(
             resource for resource in self.workloads["velotime-secrets"]
             if resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-timing-processor"
         )
         keys = [entry["secretKey"] for entry in secret["spec"]["data"]]
-        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "CLIENT_SECRET" in keys)
-        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "CLIENT_SECRET" in secret["spec"]["target"]["template"]["data"])
+        self.assertNotIn("CLIENT_SECRET", keys)
+        self.assertNotIn("CLIENT_SECRET", secret["spec"]["target"]["template"]["data"])
         clients = {
             resource["metadata"]["name"] for resource in self.workloads["keycloak-clients"]
             if resource["kind"] == "KeycloakOIDCClient"
         }
-        self.assertEqual(self.TIMING_PROCESSOR_CLIENT, "velotime.timing.processor" in clients)
+        self.assertNotIn("velotime.timing.processor", clients)
 
     def test_realm_email_reads_the_terraform_smtp_secrets(self):
         resources = self.workloads["keycloak-admin-bootstrap"]
@@ -649,6 +648,65 @@ class FluxLayoutTests(unittest.TestCase):
             with self.subTest(role=removed):
                 self.assertNotIn(removed, roles)
         self.assertNotIn("velotime-users-migration", roles)
+
+    def test_pod_identities_are_wired_end_to_end(self):
+        # Keycloak-brokered identities (README "Keycloak-brokered Azure identities"): every chart identity needs its
+        # Keycloak client bound to the pod's ServiceAccount, a managed identity subject in the environment's tfvars,
+        # and, for Azure, the client and tenant IDs in the pod's Secret. Keycloak finds a federated client by its
+        # ServiceAccount, so each ServiceAccount may be bound once.
+        release = next(r for r in self.workloads["velotime"] if r["kind"] == "HelmRelease")
+        values = release["spec"]["values"]
+        namespace = release["spec"]["targetNamespace"]
+        prefix = release["spec"]["releaseName"]
+
+        def env(cronjob, name):
+            job = next(r for r in self.workloads["keycloak-admin-bootstrap"]
+                       if r["kind"] == "CronJob" and r["metadata"]["name"] == cronjob)
+            container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+            return json.loads(next((e["value"] for e in container["env"] if e["name"] == name), "[]"))
+
+        federated = {e["clientId"]: e["serviceAccount"] for e in env("keycloak-azure-federation", "AZURE_FEDERATED_CLIENTS")}
+        shared = {e["clientId"]: e["scope"] for e in env("keycloak-azure-federation", "AZURE_SHARED_CLIENTS")}
+        service = {e["clientId"]: e["serviceAccount"]
+                   for e in env("keycloak-app-clients", "VELOTIME_SERVICE_CLIENT_ACCOUNTS")}
+        bindings = list(federated.values()) + list(service.values())
+        self.assertEqual(len(bindings), len(set(bindings)))
+        clients = {r["metadata"]["name"]: r for r in self.workloads["keycloak-clients"] if r["kind"] == "KeycloakOIDCClient"}
+        secrets = {r["metadata"]["name"]: r for r in self.workloads["velotime-secrets"] if r["kind"] == "ExternalSecret"}
+        tfvars = (ROOT / f"terraform/environments/{self.ENVIRONMENT}.tfvars").read_text()
+
+        hosts = {name: (f"{prefix}-{name}", name) for name, value in values.items()
+                 if isinstance(value, dict) and name != "messageBusTopology"}
+        hosts["messageBusTopology"] = (f"{prefix}-messagebus-topology", "velotime-messagebus-management")
+        wired = 0
+        for name, (account, secret) in hosts.items():
+            azure = values.get(name, {}).get("azureIdentity", {})
+            keycloak = values.get(name, {}).get("keycloakIdentity", {})
+            account = f"{namespace}:{account}"
+            with self.subTest(host=name):
+                if keycloak.get("enabled"):
+                    wired += 1
+                    self.assertIn(account, service.values())
+                    client = next(c for c, a in service.items() if a == account)
+                    self.assertEqual(clients[client]["spec"]["client"]["auth"]["method"], "federated-jwt")
+                if not azure.get("enabled"):
+                    continue
+                wired += 1
+                self.assertEqual(azure["serviceBusNamespace"], f"velotime-{self.ENVIRONMENT}.servicebus.windows.net")
+                client = azure["keycloakClientId"]
+                if azure.get("keycloakScope"):
+                    self.assertEqual(shared.get(client), azure["keycloakScope"])
+                    self.assertEqual(service.get(client), account)
+                    self.assertEqual(keycloak.get("scope"), "velotime")
+                    subject = azure["keycloakScope"]
+                else:
+                    self.assertEqual(federated.get(client), account)
+                    subject = client
+                self.assertIn(f'subject          = "{subject}"', tfvars)
+                template = secrets[secret]["spec"]["target"]["template"]["data"]
+                self.assertEqual(template.get("AzureIdentity__ClientId"), "{{ .AzureIdentity__ClientId }}")
+                self.assertEqual(template.get("AzureIdentity__TenantId"), "{{ .AzureIdentity__TenantId }}")
+        self.assertTrue(wired)
 
     def test_service_accounts_hold_their_realm_roles(self):
         # VeloTimer maps these realm roles to platform permissions (AccessRealmRoles.ServicePermissions); a service
@@ -1386,7 +1444,6 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     STATISTICS_CLIENT_SECRET = True
     EXPORT_POD_IDENTITY = False
     USER_DIRECTORY_CLIENT_SECRET = True
-    TIMING_PROCESSOR_CLIENT = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
     )

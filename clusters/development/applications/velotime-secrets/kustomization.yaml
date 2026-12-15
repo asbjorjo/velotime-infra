@@ -63,7 +63,3 @@ patches:
     target:
       kind: ExternalSecret
       name: webui
-  - path: keycloak-identity/module-timing-processor.yaml
-    target:
-      kind: ExternalSecret
-      name: module-timing-processor

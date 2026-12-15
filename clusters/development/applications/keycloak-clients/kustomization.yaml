@@ -11,11 +11,3 @@ patches:
     target:
       kind: KeycloakOIDCClient
       name: velotime.webui.directory
-  # The Timing processor calls no VeloTime API since VeloTime 2.9.0 (VeloTimer #445), so its client goes.
-  - patch: |-
-      $patch: delete
-      apiVersion: k8s.keycloak.org/v2alpha1
-      kind: KeycloakOIDCClient
-      metadata:
-        name: velotime.timing.processor
-        namespace: keycloak

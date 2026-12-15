@@ -509,9 +509,10 @@ Workload Identity does not work. Instead:
 
 1. A pod's projected service account token (audience: the Keycloak realm issuer) authenticates its own Keycloak client
    (`federated-jwt`, Kubernetes identity provider). `keycloak-admin-bootstrap`'s `keycloak-azure-federation` CronJob
-   keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; development's
-   overlay lists every Service Bus host: Statistics and Timing processors, Timing and Facilities APIs, and the
-   topology hook job's `velotime-messagebus-topology` ServiceAccount).
+   keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; the development
+   and production overlays list every Service Bus host: Statistics and Timing processors, Timing and Facilities APIs,
+   and the topology hook job's `velotime-messagebus-topology` ServiceAccount). The replay lanes run as their
+   processor's ServiceAccount and share its identity.
 2. Keycloak answers with a token whose `aud` is `api://AzureADTokenExchange` and whose `sub` is the client ID.
 3. `terraform/identity` creates one user-assigned managed identity per `azure_federated_identities` entry, a federated
    credential trusting `azure_federation_issuer` with that subject, and its Service Bus data roles on the namespace. It
@@ -522,15 +523,18 @@ Roles follow what each host does: processors that only consume and publish get D
 Sender, and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
 also stands in for its `MessageBusManagement` connection. The Timing API keeps the `agent-token-*` SAS rules it signs
 agent tokens with. Development's Secrets no longer carry `ConnectionStrings__MessageBus` or
-`ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`);
-production still uses them.
+`ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`).
+Production runs the same identities but keeps both strings and the Keycloak client secrets until the identities have
+proven themselves there; before dropping `ConnectionStrings__MessageBusManagement`, move KEDA's replay-lane Service Bus
+trigger (`replay.autoscaling.connectionSecret`) off it.
 
 The same Keycloak mechanism replaces client secrets for calls to our own APIs: a service client's
 `KeycloakOIDCClient` sets `auth.method: federated-jwt`, the `keycloak-app-clients` CronJob binds it to the pod's
 ServiceAccount (`VELOTIME_SERVICE_CLIENT_ACCOUNTS`), and the VeloTime chart's `keycloakIdentity.enabled` makes the app
 send its token. With `CLIENT_ROLE_SCOPES=mapped` the same job replaces the deprecated "Full scope allowed" with explicit
 realm role scope mappings (`service_clients.py` `CLIENT_ROLE_SCOPES`), plus the `account` client roles the WebUI needs
-for the Keycloak account API (`CLIENT_CLIENT_ROLE_SCOPES`: linked accounts, username); development runs both.
+for the Keycloak account API (`CLIENT_CLIENT_ROLE_SCOPES`: linked accounts, username); development and production
+run both.
 The job also creates the service clients' realm roles (`SERVICE_REALM_ROLES`, e.g. `export-api`) when they are
 missing: the realm import defines them, but Keycloak skips the import for an existing realm, and a
 `KeycloakOIDCClient` whose `serviceAccountRoles` names a missing role fails with "Cannot assign role to the service
@@ -541,7 +545,7 @@ only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLI
 an optional client scope named like the old Azure client with the Azure audience and subject, leaves `service_account`
 as the client's only default scope, adds `velotime` and the Azure scope as optional ones, and deletes the old Azure
 client. The chart's `keycloakIdentity.scope: velotime` and `azureIdentity.keycloakScope` pick the token per call;
-the managed identity's federated credential is unchanged. Development does this for the Statistics processor.
+the managed identity's federated credential is unchanged. Both clusters do this for the Statistics processor.
 
 Order for a new identity: apply Terraform first (a missing vault key stops the ExternalSecret's refresh), then let Flux
 apply the Keycloak client and the chart values. Keycloak's `CLIENT_LOGIN_ERROR` events say why it refused a token;
@@ -886,7 +890,6 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | --- | --- | --- |
 | `velotime.webui` | Public authorization code with S256 PKCE | None |
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
-| `velotime.timing.processor` | Client credentials, production only (unused since VeloTime 2.9.0; development deletes it) | `velotime-timing-secret` |
 | `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
 | `velotime.export.api` | Client credentials with the pod's service account token (`velotime-module-export-api`) | None |
 

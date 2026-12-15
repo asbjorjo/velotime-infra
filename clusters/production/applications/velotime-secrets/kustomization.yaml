@@ -2,3 +2,28 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../../applications/velotime-secrets
+# Managed identity client and tenant IDs for the Service Bus hosts (VeloTimer docs/azure-workload-identity-plan.md),
+# written to the vault by terraform/identity (production.tfvars azure_federated_identities). Production keeps its SAS
+# connection strings and Keycloak client secrets until the identities have run: KEDA's replay-lane Service Bus trigger
+# still reads ConnectionStrings__MessageBusManagement from velotime-messagebus-management.
+patches:
+  - path: statistics-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-processor
+  - path: timing-processor-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-processor
+  - path: timing-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-timing-api
+  - path: facilities-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-facilities-api
+  - path: messagebus-topology-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: velotime-messagebus-management
