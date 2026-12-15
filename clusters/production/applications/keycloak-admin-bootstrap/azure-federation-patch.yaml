@@ -27,5 +27,6 @@ spec:
                 - name: AZURE_SHARED_CLIENTS
                   value: >-
                     [
-                    {"scope": "velotime.azure.statistics-processor", "clientId": "velotime.statistics.processor"}
+                    {"scope": "velotime.azure.statistics-processor", "clientId": "velotime.statistics.processor"},
+                    {"scope": "velotime.azure.export-api", "clientId": "velotime.export.api"}
                     ]

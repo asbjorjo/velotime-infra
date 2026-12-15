@@ -23,6 +23,10 @@ patches:
     target:
       kind: ExternalSecret
       name: module-facilities-api
+  - path: export-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-export-api
   - path: messagebus-topology-azure-identity-patch.yaml
     target:
       kind: ExternalSecret

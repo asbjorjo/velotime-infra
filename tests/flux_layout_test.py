@@ -40,8 +40,8 @@ class FluxLayoutTests(unittest.TestCase):
     # Development reaches Service Bus through Keycloak-brokered managed identities, without SAS connection strings.
     MESSAGEBUS_SAS = False
     STATISTICS_CLIENT_SECRET = False
-    # The Export API's Service Bus credentials: development uses its managed identity, production (for now) the SAS
-    # connection string. Keycloak always uses the pod's service account token.
+    # The Export API reaches Service Bus through its managed identity on both clusters (production also keeps the SAS
+    # string, see MESSAGEBUS_SAS). Keycloak always uses the pod's service account token.
     EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = False
     # Development runs no standalone database, node or cluster telemetry collector.
@@ -567,9 +567,11 @@ class FluxLayoutTests(unittest.TestCase):
             **({
                 "AzureIdentity__ClientId": "velotime-azure-export-api-client-id",
                 "AzureIdentity__TenantId": "velotime-azure-tenant-id",
-            } if self.EXPORT_POD_IDENTITY else {
+            } if self.EXPORT_POD_IDENTITY else {}),
+            # Production keeps the SAS string beside the identity until the identities have run (rollback).
+            **({
                 "ConnectionStrings__MessageBus": "velotime-messagebus",
-            }),
+            } if self.MESSAGEBUS_SAS or not self.EXPORT_POD_IDENTITY else {}),
         })
         self.assertNotIn("CLIENT_SECRET", spec["target"]["template"]["data"])
         vault = (ROOT / "terraform/keyvault/main.tf").read_text()
@@ -1442,7 +1444,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     AUTH_HOST = "auth.veloti.me"
     MESSAGEBUS_SAS = True
     STATISTICS_CLIENT_SECRET = True
-    EXPORT_POD_IDENTITY = False
+    EXPORT_POD_IDENTITY = True
     USER_DIRECTORY_CLIENT_SECRET = True
     STANDALONE_COLLECTORS = (
         "database-opentelemetry-collector", "node-telemetry-collector", "cluster-telemetry-collector",
