@@ -64,3 +64,12 @@ azure_federated_identities = {
     servicebus_roles = ["Azure Service Bus Data Owner"]
   }
 }
+
+# Agent image registry (VeloTimer docs/agent-registry-access-plan.md): operators pull agent images with a pull-only
+# login per installation, issued on its Agent access tab. Production owns the one registry, so apply production
+# first. List the agent repositories (under agents/) in agent_registry_images, with the tag to run (alpha on
+# development, latest on production), so admins see what each login can pull.
+agent_registry_enabled      = true
+agent_registry_owner        = true
+agent_registry_token_prefix = "agent-"
+agent_registry_images       = ["agents/velotime-agent-x2:latest", "agents/velotime-agent-p3:latest"]
