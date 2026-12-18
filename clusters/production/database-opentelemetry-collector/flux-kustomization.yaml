@@ -15,6 +15,10 @@ spec:
       kind: Deployment
       name: database-telemetry-collector
       namespace: velotime-instrumentation
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: upcloud-lb-exporter
+      namespace: velotime-instrumentation
   sourceRef:
     kind: GitRepository
     name: flux-system

@@ -1143,6 +1143,588 @@
     },
     {
       "type": "row",
+      "title": "Gateway load balancer (UpCloud)",
+      "id": 77,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer requests by frontend",
+      "id": 78,
+      "description": "HTTP requests reaching the UpCloud gateway load balancer, before routing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 39
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (frontend) (rate(upcloud_lb_frontend_http_requests_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{frontend}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer responses by status class",
+      "id": 79,
+      "description": "Responses the load balancer sent to clients, including its own errors.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 39
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (code_class) (rate(upcloud_lb_frontend_http_responses_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{code_class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer current sessions",
+      "id": 80,
+      "description": "Open client sessions per frontend.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 47
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (frontend) (upcloud_lb_frontend_current_sessions{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "{{frontend}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer backend times",
+      "id": 81,
+      "description": "Average times reported by the load balancer for its backends (the cluster nodes).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 47
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (backend) (upcloud_lb_backend_avg_server_response_time_seconds{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "{{backend}} response"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (backend) (upcloud_lb_backend_avg_queue_time_seconds{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "{{backend}} queue"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (backend) (upcloud_lb_backend_avg_connection_time_seconds{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "{{backend}} connect"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer throughput",
+      "id": 82,
+      "description": "Bytes received from and sent to clients.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum (rate(upcloud_lb_frontend_request_bytes_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "in"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum (rate(upcloud_lb_frontend_response_bytes_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "out"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer errors",
+      "id": 83,
+      "description": "Requests the load balancer refused or could not complete.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 55
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum (rate(upcloud_lb_frontend_denied_requests_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "denied requests"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum (rate(upcloud_lb_frontend_invalid_requests_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "invalid requests"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (backend) (rate(upcloud_lb_backend_failed_connections_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{backend}} failed connections"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (backend) (rate(upcloud_lb_backend_client_aborted_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{backend}} client aborted"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (backend) (rate(upcloud_lb_backend_server_aborted_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{backend}} server aborted"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer members by status",
+      "id": 84,
+      "description": "Backend members (cluster nodes) per health status. A node that is not UP gets no traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 63
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count by (backend, status) (upcloud_lb_member_status{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "{{backend}} {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load balancer member failed checks and exporter",
+      "id": 85,
+      "description": "Health check failures per member, plus the exporter's own state: API success (1) and load balancers found.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 63
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (member) (increase(upcloud_lb_member_failed_checks_total{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"}[$__rate_interval]))",
+          "legendFormat": "{{member}} failed checks"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min (upcloud_lb_scrape_success{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "exporter API success"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max (upcloud_lb_load_balancers{deployment_environment_name=\"$env\",job=\"velotime-load-balancer\"})",
+          "legendFormat": "load balancers found"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
       "title": "Internal APIs",
       "id": 19,
       "collapsed": false,
@@ -1150,7 +1732,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 38
+        "y": 71
       },
       "panels": []
     },
@@ -1166,7 +1748,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 39
+        "y": 72
       },
       "targets": [
         {
@@ -1222,7 +1804,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 39
+        "y": 72
       },
       "targets": [
         {
@@ -1278,7 +1860,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 47
+        "y": 80
       },
       "targets": [
         {
@@ -1335,7 +1917,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 47
+        "y": 80
       },
       "targets": [
         {
@@ -1391,7 +1973,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 55
+        "y": 88
       },
       "targets": [
         {
@@ -1447,7 +2029,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 55
+        "y": 88
       },
       "targets": [
         {
@@ -1500,7 +2082,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 96
       },
       "panels": []
     },
@@ -1516,7 +2098,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 64
+        "y": 97
       },
       "targets": [
         {
@@ -1590,7 +2172,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 64
+        "y": 97
       },
       "targets": [
         {
@@ -1647,7 +2229,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 64
+        "y": 97
       },
       "targets": [
         {
@@ -1723,7 +2305,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 72
+        "y": 105
       },
       "targets": [
         {
@@ -1788,7 +2370,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 72
+        "y": 105
       },
       "targets": [
         {
@@ -1845,7 +2427,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 72
+        "y": 105
       },
       "targets": [
         {
@@ -1902,7 +2484,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 80
+        "y": 113
       },
       "targets": [
         {
@@ -1968,7 +2550,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 80
+        "y": 113
       },
       "targets": [
         {
@@ -2054,7 +2636,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 80
+        "y": 113
       },
       "targets": [
         {
@@ -2108,7 +2690,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 88
+        "y": 121
       },
       "panels": []
     },
@@ -2124,7 +2706,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 89
+        "y": 122
       },
       "targets": [
         {
@@ -2180,7 +2762,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 89
+        "y": 122
       },
       "targets": [
         {
@@ -2257,7 +2839,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 89
+        "y": 122
       },
       "targets": [
         {
@@ -2322,7 +2904,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 97
+        "y": 130
       },
       "targets": [
         {
@@ -2387,7 +2969,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 97
+        "y": 130
       },
       "targets": [
         {
@@ -2453,7 +3035,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 97
+        "y": 130
       },
       "targets": [
         {
@@ -2539,7 +3121,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 105
+        "y": 138
       },
       "targets": [
         {
@@ -2613,7 +3195,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 105
+        "y": 138
       },
       "targets": [
         {
@@ -2669,7 +3251,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 105
+        "y": 138
       },
       "targets": [
         {
@@ -2725,7 +3307,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 113
+        "y": 146
       },
       "targets": [
         {
@@ -2782,7 +3364,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 113
+        "y": 146
       },
       "targets": [
         {
@@ -2834,7 +3416,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 121
+        "y": 154
       },
       "targets": [
         {
@@ -2887,7 +3469,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 121
+        "y": 154
       },
       "targets": [
         {
@@ -2936,7 +3518,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 129
+        "y": 162
       },
       "panels": []
     },
@@ -2952,7 +3534,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 130
+        "y": 163
       },
       "targets": [
         {
@@ -3029,7 +3611,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 130
+        "y": 163
       },
       "targets": [
         {
@@ -3094,7 +3676,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 130
+        "y": 163
       },
       "targets": [
         {
@@ -3150,7 +3732,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 130
+        "y": 163
       },
       "targets": [
         {
@@ -3221,7 +3803,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 138
+        "y": 171
       },
       "panels": []
     },
@@ -3237,7 +3819,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 139
+        "y": 172
       },
       "targets": [
         {
@@ -3294,7 +3876,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 139
+        "y": 172
       },
       "targets": [
         {
@@ -3371,7 +3953,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 139
+        "y": 172
       },
       "targets": [
         {
@@ -3445,7 +4027,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 147
+        "y": 180
       },
       "targets": [
         {
@@ -3512,7 +4094,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 147
+        "y": 180
       },
       "targets": [
         {
@@ -3568,7 +4150,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 155
+        "y": 188
       },
       "targets": [
         {
@@ -3620,7 +4202,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 155
+        "y": 188
       },
       "targets": [
         {
@@ -3672,7 +4254,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 155
+        "y": 188
       },
       "targets": [
         {
@@ -3721,7 +4303,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 163
+        "y": 196
       },
       "panels": []
     },
@@ -3737,7 +4319,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 164
+        "y": 197
       },
       "targets": [
         {
@@ -3793,7 +4375,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 164
+        "y": 197
       },
       "targets": [
         {
@@ -3849,7 +4431,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 164
+        "y": 197
       },
       "targets": [
         {
@@ -3906,7 +4488,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 172
+        "y": 205
       },
       "targets": [
         {
@@ -3962,7 +4544,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 172
+        "y": 205
       },
       "targets": [
         {
@@ -4018,7 +4600,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 172
+        "y": 205
       },
       "targets": [
         {
@@ -4067,7 +4649,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 180
+        "y": 213
       },
       "panels": []
     },
@@ -4083,7 +4665,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 181
+        "y": 214
       },
       "targets": [
         {
@@ -4148,7 +4730,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 181
+        "y": 214
       },
       "targets": [
         {
@@ -4204,7 +4786,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 181
+        "y": 214
       },
       "targets": [
         {
@@ -4279,7 +4861,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 189
+        "y": 222
       },
       "targets": [
         {
@@ -4339,7 +4921,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 189
+        "y": 222
       },
       "targets": [
         {

@@ -218,6 +218,38 @@ kubectl --context <production-context> -n velotime-instrumentation \
   rollout restart deployment/database-telemetry-collector
 ```
 
+### Production load balancer metrics
+
+The UpCloud load balancer in front of the production gateway has no metrics endpoint of its own; its numbers come from
+the UpCloud API (`GET /1.3/load-balancer/{uuid}/metrics`, running totals per frontend, backend and member). The
+[database collector](clusters/production/database-opentelemetry-collector/) directory also runs `upcloud-lb-exporter`
+in `velotime-instrumentation`: a standard-library Python script
+([upcloud_lb_exporter.py](clusters/production/database-opentelemetry-collector/upcloud_lb_exporter.py)) on the stock
+Python image that turns those totals into Prometheus metrics on each scrape (`upcloud_lb_*`; `*_total` counters,
+`*_seconds` gauges, `upcloud_lb_member_status{status}` and `upcloud_lb_scrape_success`). The `database-telemetry`
+collector scrapes it once a minute as job `velotime-load-balancer` and sends the metrics on with the database and
+cache metrics. This adapts UpCloud's
+[load balancer metrics guide](https://upcloud.com/docs/guides/monitor-load-balancer-metrics-grafana/), which uses a
+cron job writing SQLite, to the OTel pipeline.
+
+The load balancer is created by the UpCloud cloud controller, not Terraform, so its UUID is not known in advance. The
+controller labels the load balancers it creates with `ccm_cluster_id=<cluster UUID>`; the exporter lists load
+balancers with that label (from the `upcloud-cluster-id` vault secret) on every scrape, so a recreated load balancer
+is picked up without changes. `upcloud_lb_load_balancers` shows how many it found.
+
+Before reconciling, an operator must put an UpCloud API token in the production Key Vault as
+`upcloud-lb-metrics-token`. Create it for a dedicated sub-account that has API access and access to load balancers
+only (not servers, storage or Kubernetes): do not reuse `upcloud-autoscaler-token`, which can resize node groups.
+UpCloud API tokens last at most a year; renew it before it expires. The `upcloud-lb-metrics` ExternalSecret reads it,
+and the exporter Deployment is a health check of the `database-opentelemetry-collector` Kustomization, so a missing
+token shows there without blocking anything else. After rotating the token, wait for the ExternalSecret to refresh
+(up to one hour), then restart the exporter:
+
+```sh
+kubectl --context <production-context> -n velotime-instrumentation \
+  rollout restart deployment/upcloud-lb-exporter
+```
+
 ### Production node and cluster metrics
 
 Two independent, production-only root Flux Kustomizations add a node Collector
@@ -354,7 +386,7 @@ installing or upgrading the chart.
 #### Backing up operator-managed secrets
 
 Some vault secrets exist only in the vault: the `external-dns-azure-*` credentials, the
-`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, production's `upcloud-autoscaler-token`, and development's hand-set
+`*-metrics-user`/`*-metrics-password` pairs, the `keycloak-{google,facebook,strava}-*` social login secrets, production's `upcloud-autoscaler-token` and `upcloud-lb-metrics-token`, and development's hand-set
 `velotime-messagebus` strings. `scripts/export-unmanaged-keyvault-secrets.sh` lists each
 environment's vault (from its `ClusterSecretStore` patch), drops every name `terraform/keyvault`
 writes for that environment (including the `count`-guarded Service Bus secrets, resolved through

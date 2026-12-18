@@ -3,3 +3,9 @@ kind: Kustomization
 resources:
   - collector.yaml
   - externalsecret.yaml
+  - load-balancer-exporter.yaml
+configMapGenerator:
+  - name: upcloud-lb-exporter-script
+    namespace: velotime-instrumentation
+    files:
+      - upcloud_lb_exporter.py
