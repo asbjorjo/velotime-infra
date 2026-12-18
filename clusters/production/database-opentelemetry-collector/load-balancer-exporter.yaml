@@ -1,0 +1,96 @@
+# UpCloud load balancer metrics exporter (README: Production load balancer metrics). The database-telemetry collector
+# scrapes it; each scrape calls the UpCloud API, so nothing is cached here. LOAD_BALANCER_LABEL selects the load
+# balancers the cloud controller created for this cluster (today only the gateway's).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: upcloud-lb-exporter
+  namespace: velotime-instrumentation
+  labels:
+    app: upcloud-lb-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: upcloud-lb-exporter
+  template:
+    metadata:
+      labels:
+        app: upcloud-lb-exporter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # Nobody.
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: python:3.13.9-alpine3.22
+          command:
+            - python3
+            - -B
+            - /scripts/upcloud_lb_exporter.py
+          env:
+            - name: PORT
+              value: "9101"
+            - name: UPCLOUD_CLUSTER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: upcloud-lb-metrics
+                  key: cluster-id
+            - name: LOAD_BALANCER_LABEL
+              value: ccm_cluster_id=$(UPCLOUD_CLUSTER_ID)
+            - name: UPCLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: upcloud-lb-metrics
+                  key: token
+          ports:
+            - name: metrics
+              containerPort: 9101
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: upcloud-lb-exporter-script
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: upcloud-lb-exporter
+  namespace: velotime-instrumentation
+  labels:
+    app: upcloud-lb-exporter
+spec:
+  selector:
+    app: upcloud-lb-exporter
+  ports:
+    - name: metrics
+      port: 9101
+      targetPort: metrics

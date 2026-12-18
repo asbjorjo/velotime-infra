@@ -1150,12 +1150,20 @@ class StandaloneCollectorTests:
         self.assertEqual(spec["dependsOn"], [{"name": "services"}])
         self.assertEqual(spec["path"], f"./{self.CLUSTER}/database-opentelemetry-collector")
         self.assertEqual(spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"})
-        self.assertEqual(spec["healthChecks"], [{
-            "apiVersion": "apps/v1",
-            "kind": "Deployment",
-            "name": "database-telemetry-collector",
-            "namespace": "velotime-instrumentation",
-        }])
+        self.assertEqual(spec["healthChecks"], [
+            {
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "name": "database-telemetry-collector",
+                "namespace": "velotime-instrumentation",
+            },
+            {
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "name": "upcloud-lb-exporter",
+                "namespace": "velotime-instrumentation",
+            },
+        ])
 
     def test_node_and_cluster_collectors_are_standalone_and_check_generated_workloads(self):
         expected = {
@@ -1359,6 +1367,45 @@ class StandaloneCollectorTests:
         self.assertEqual(cluster["spec"]["mode"], "deployment")
         self.assertEqual(cluster["spec"]["replicas"], 1)
 
+    def test_load_balancer_exporter_reads_cluster_load_balancers_with_its_own_token(self):
+        resources = {
+            (resource["kind"], resource["metadata"]["name"]): resource for resource in self.database_resources
+        }
+        secret = resources[("ExternalSecret", "upcloud-lb-metrics")]
+        self.assertEqual(secret["metadata"]["namespace"], "velotime-instrumentation")
+        self.assertEqual({
+            entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]
+        }, {
+            "cluster-id": "upcloud-cluster-id",
+            # Its own token: the replay node sizer's token can resize node groups.
+            "token": "upcloud-lb-metrics-token",
+        })
+        deployment = resources[("Deployment", "upcloud-lb-exporter")]
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertTrue(pod["securityContext"]["runAsNonRoot"])
+        container = pod["containers"][0]
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        env = {entry["name"]: entry for entry in container["env"]}
+        self.assertEqual(env["UPCLOUD_TOKEN"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-lb-metrics", "key": "token"})
+        self.assertEqual(env["UPCLOUD_CLUSTER_ID"]["valueFrom"]["secretKeyRef"],
+                         {"name": "upcloud-lb-metrics", "key": "cluster-id"})
+        # The cloud controller labels the load balancers it creates with the cluster UUID; the variable must be
+        # declared after UPCLOUD_CLUSTER_ID for Kubernetes to expand it.
+        self.assertEqual(env["LOAD_BALANCER_LABEL"]["value"], "ccm_cluster_id=$(UPCLOUD_CLUSTER_ID)")
+        names = [entry["name"] for entry in container["env"]]
+        self.assertLess(names.index("UPCLOUD_CLUSTER_ID"), names.index("LOAD_BALANCER_LABEL"))
+        script = next(
+            resource for (kind, name), resource in resources.items()
+            if kind == "ConfigMap" and name.startswith("upcloud-lb-exporter-script")
+        )
+        self.assertIn("upcloud_lb_exporter.py", script["data"])
+        self.assertEqual(pod["volumes"][0]["configMap"]["name"], script["metadata"]["name"])
+        service = resources[("Service", "upcloud-lb-exporter")]
+        self.assertEqual(service["spec"]["selector"], deployment["spec"]["selector"]["matchLabels"])
+        self.assertEqual(service["spec"]["ports"][0]["port"], 9101)
+
     def test_database_collector_scrapes_with_separate_vault_credentials(self):
         resources = self.database_resources
         collectors = {
@@ -1392,8 +1439,8 @@ class StandaloneCollectorTests:
         })
         config = collector["spec"]["config"]
         jobs = config["receivers"]["prometheus"]["config"]["scrape_configs"]
-        self.assertEqual(len(jobs), 2)
-        for job, component in zip(jobs, ("DATABASE", "CACHE")):
+        self.assertEqual(len(jobs), 3)
+        for job, component in zip(jobs[:2], ("DATABASE", "CACHE")):
             with self.subTest(component=component):
                 self.assertEqual(job["job_name"], f"velotime-{component.lower()}")
                 self.assertEqual(job["scheme"], "https")
@@ -1407,6 +1454,12 @@ class StandaloneCollectorTests:
                     "username": f"${{env:{component}_METRICS_USER}}",
                     "password": f"${{env:{component}_METRICS_PASSWORD}}",
                 })
+        load_balancer = jobs[2]
+        self.assertEqual(load_balancer["job_name"], "velotime-load-balancer")
+        self.assertNotIn("basic_auth", load_balancer)
+        self.assertEqual(load_balancer["static_configs"], [
+            {"targets": ["upcloud-lb-exporter.velotime-instrumentation.svc.cluster.local:9101"]},
+        ])
         self.assertEqual(config["service"]["pipelines"], {
             "metrics": {"receivers": ["prometheus"], "exporters": ["otlp"]},
         })

@@ -44,6 +44,15 @@ spec:
               static_configs:
                 - targets:
                     - ${env:CACHE_HOST}:9273
+            # UpCloud load balancer metrics through the API (README: Production load balancer metrics). Once a minute:
+            # each scrape makes two API calls.
+            - job_name: velotime-load-balancer
+              scrape_interval: 60s
+              scrape_timeout: 30s
+              metrics_path: /metrics
+              static_configs:
+                - targets:
+                    - upcloud-lb-exporter.velotime-instrumentation.svc.cluster.local:9101
     exporters:
       otlp:
         endpoint: telemetry-collector.velotime-instrumentation.svc.cluster.local:4317
