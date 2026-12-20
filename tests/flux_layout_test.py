@@ -543,7 +543,12 @@ class FluxLayoutTests(unittest.TestCase):
 
     def test_conditions_api_reads_the_met_contact_from_the_vault_only(self):
         if self.CLUSTER != "clusters/development":
-            self.skipTest("Production gets the Conditions API values with the chart bump that brings the API.")
+            # No vault key in production yet: a failing ExternalSecret would stall the velotime release.
+            self.assertFalse(any(
+                resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-conditions-api"
+                for resource in self.workloads["velotime-secrets"]
+            ))
+            return
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"

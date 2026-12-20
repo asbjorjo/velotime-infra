@@ -1095,6 +1095,13 @@ credentials and:
 
 The pods need egress to `https://api.met.no`. The migration uses `velotime-migration-database` like the other domains.
 
+For now only development runs it: the ExternalSecret is in the development `velotime-secrets` overlay and the values
+and `conditions` migration domain in the development HelmRelease patch. `velotime-secrets` is a Flux Kustomization
+with `wait: true` that the `velotime` release depends on, so an ExternalSecret that can't sync (no vault key) stalls
+the release. When production's chart tag moves to a release with the Conditions module, create the key in the
+production vault first, then move the ExternalSecret to the shared base and add the production values (2 replicas,
+192Mi / 512Mi) and migration domain.
+
 #### Strava Session Export
 
 VeloTimer's Export service (`module-export-api`) sends riders' sessions to Strava with a consent of its own,
