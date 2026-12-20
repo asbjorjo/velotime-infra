@@ -44,6 +44,11 @@ azure_federated_identities = {
     subject          = "velotime.azure.export-api"
     servicebus_roles = ["Azure Service Bus Data Receiver"]
   }
+  # Track sensors: receives FacilityAtmosphericReadingV1 from velotime-timing (subscription conditions).
+  conditions-api = {
+    subject          = "velotime.azure.conditions-api"
+    servicebus_roles = ["Azure Service Bus Data Receiver"]
+  }
   facilities-api = {
     subject          = "velotime.azure.facilities-api"
     servicebus_roles = ["Azure Service Bus Data Sender"]

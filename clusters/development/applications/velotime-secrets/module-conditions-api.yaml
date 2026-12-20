@@ -27,6 +27,11 @@ spec:
         # MET Norway's terms need a contact in the User-Agent (docs/atmospheric-conditions-plan.md). This repository is
         # public, so the address lives only in Key Vault (velotime-met-contact, set by hand).
         Conditions__Met__Contact: "{{ .MET_CONTACT }}"
+        # Managed identity for track sensor readings on Service Bus (VeloTimer docs/atmospheric-conditions-plan.md,
+        # phase 4), written to the vault by terraform/identity. Apply Terraform first: a missing vault key stops this
+        # Secret's refresh and, through velotime-secrets, the velotime release.
+        AzureIdentity__ClientId: "{{ .AzureIdentity__ClientId }}"
+        AzureIdentity__TenantId: "{{ .AzureIdentity__TenantId }}"
         # MET Frost client id for station observations (velotime-frost-client-id, set by hand like the contact; it is
         # registered to an e-mail address).
         Conditions__Frost__ClientId: "{{ .FROST_CLIENT_ID }}"
@@ -65,6 +70,12 @@ spec:
     - secretKey: MET_CONTACT
       remoteRef:
         key: velotime-met-contact
+    - secretKey: AzureIdentity__ClientId
+      remoteRef:
+        key: velotime-azure-conditions-api-client-id
+    - secretKey: AzureIdentity__TenantId
+      remoteRef:
+        key: velotime-azure-tenant-id
     - secretKey: FROST_CLIENT_ID
       remoteRef:
         key: velotime-frost-client-id
