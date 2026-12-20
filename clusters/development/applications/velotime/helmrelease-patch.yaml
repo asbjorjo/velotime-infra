@@ -143,6 +143,13 @@ spec:
     # MET contact comes from the runtime Secret (Conditions__Met__Contact, vault secret velotime-met-contact).
     module-conditions-api:
       existingSecret: module-conditions-api
+      # Track sensor readings (phase 4) from velotime-timing through its own Keycloak-brokered managed identity (Data
+      # Receiver); client and tenant IDs come from the Secret. Needs a VeloTime chart with module-conditions-api
+      # azureIdentity (VeloTimer #499); older charts ignore it.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.conditions-api
+        serviceBusNamespace: velotime-development.servicebus.windows.net
       resources:
         requests:
           cpu: 5m
@@ -215,6 +222,9 @@ spec:
                   sqlFilter: MessageName = 'LoopStatusV1'
                 - name: AgentCapabilitiesV1
                   sqlFilter: MessageName = 'AgentCapabilitiesV1'
+                # Track sensor readings (VeloTimer docs/atmospheric-conditions-plan.md, phase 4).
+                - name: AtmosphericReadingV1
+                  sqlFilter: MessageName = 'AtmosphericReadingV1'
                 - name: PassingReplayStatusV1
                   sqlFilter: MessageName = 'PassingReplayStatusV1'
         # Commands to agents. The Timing processor owns each agent's subscription (named after its agent ID, with an
@@ -232,6 +242,12 @@ spec:
                   sqlFilter: MessageName = 'TransponderOwnershipChanged'
                 - name: InstallationFacilityChangedV1
                   sqlFilter: MessageName = 'InstallationFacilityChangedV1'
+            # Track sensor readings forwarded by the Timing processor to the Conditions API (phase 4).
+            - name: conditions
+              requiresSession: false
+              rules:
+                - name: FacilityAtmosphericReadingV1
+                  sqlFilter: MessageName = 'FacilityAtmosphericReadingV1'
         - name: velotime-facilities
           subscriptions:
             - name: statistics
