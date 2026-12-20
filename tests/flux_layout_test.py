@@ -565,6 +565,8 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(remote_keys["VELOTIMEDB_POOL_NAME"], "velotime-database-pool-name")
         template = secret["spec"]["target"]["template"]["data"]
         self.assertEqual(template["Conditions__Met__Contact"], "{{ .MET_CONTACT }}")
+        self.assertEqual(remote_keys["FROST_CLIENT_ID"], "velotime-frost-client-id")
+        self.assertEqual(template["Conditions__Frost__ClientId"], "{{ .FROST_CLIENT_ID }}")
         self.assertIn("ConnectionStrings__velotimedb", template)
         self.assertIn("ConnectionStrings__cache", template)
 

@@ -32,6 +32,9 @@ spec:
         # Secret's refresh and, through velotime-secrets, the velotime release.
         AzureIdentity__ClientId: "{{ .AzureIdentity__ClientId }}"
         AzureIdentity__TenantId: "{{ .AzureIdentity__TenantId }}"
+        # MET Frost client id for station observations (velotime-frost-client-id, set by hand like the contact; it is
+        # registered to an e-mail address).
+        Conditions__Frost__ClientId: "{{ .FROST_CLIENT_ID }}"
         ConnectionStrings__velotimedb: "Host={{ .VELOTIMEDB_HOST }};port={{ .VELOTIMEDB_POOL_PORT }};Username={{ .VELOTIMEDB_USER }};Password={{ .VELOTIMEDB_PASSWORD }};Database={{ .VELOTIMEDB_POOL_NAME }};SSL Mode=Require;No Reset On Close=true;Maximum Pool Size=50"
   data:
     - secretKey: CACHE_HOST
@@ -73,3 +76,6 @@ spec:
     - secretKey: AzureIdentity__TenantId
       remoteRef:
         key: velotime-azure-tenant-id
+    - secretKey: FROST_CLIENT_ID
+      remoteRef:
+        key: velotime-frost-client-id
