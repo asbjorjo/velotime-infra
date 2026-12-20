@@ -611,7 +611,8 @@ run both.
 The job also creates the service clients' realm roles (`SERVICE_REALM_ROLES`, e.g. `export-api`) when they are
 missing: the realm import defines them, but Keycloak skips the import for an existing realm, and a
 `KeycloakOIDCClient` whose `serviceAccountRoles` names a missing role fails with "Cannot assign role to the service
-account" until the role exists.
+account" until the role exists. The operator does not try that assignment again, so the job also gives each service
+account the realm roles its client CR names (`SERVICE_ACCOUNT_ROLES`); without them the service's calls get 403.
 
 Keycloak finds a `federated-jwt` client by the token's issuer and subject, so a ServiceAccount can belong to one client
 only. A pod with both identities uses its API client for both: `AZURE_SHARED_CLIENTS` (azure-federation CronJob) makes

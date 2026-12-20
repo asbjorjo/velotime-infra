@@ -29,6 +29,15 @@ SERVICE_REALM_ROLES = {
     "statistics-processor": "Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)",
     "export-api": "Export API service account; maps to statistics.sessions.export and notifications.send (VeloTimer AccessRealmRoles)",
 }
+# Realm roles each operator-managed service client's service account holds (its KeycloakOIDCClient serviceAccountRoles).
+# The operator assigns them only while reconciling the CR: when the role did not exist yet, it records HasErrors and
+# does not try again, so the account never gets the role and the service's calls fail with 403. Added when missing.
+SERVICE_ACCOUNT_ROLES = {
+    "velotime.statistics.processor": ("statistics-processor",),
+    "velotime.export.api": ("export-api",),
+    "velotime.webui.directory": ("velotime-user-directory",),
+}
+USERS_PATH = f"/admin/realms/{REALM}/users"
 # Client roles a client's tokens need, by the client that owns them. The WebUI calls the Keycloak account API with the
 # rider's token (linked accounts, username, account linking), which needs the account client's roles; without full
 # scope they only reach the token through these mappings. manage-account brings manage-account-links along.
@@ -87,6 +96,27 @@ def ensure_realm_roles(api, token):
             if error.status == 404:
                 raise RuntimeError("A service realm role was not created") from error
             raise
+
+
+def ensure_service_account_roles(api, token):
+    """Gives each service client's service account its realm roles. Adds only. Returns the clients not created yet."""
+    pending = []
+    for client_id, roles in SERVICE_ACCOUNT_ROLES.items():
+        client = find(api, token, client_id)
+        if client is None:
+            pending.append(client_id)
+            continue
+        user = api.request("GET", f"{CLIENTS_PATH}/{client['id']}/service-account-user", token)
+        path = f"{USERS_PATH}/{user['id']}/role-mappings/realm"
+        held = {role["name"] for role in api.request("GET", path, token) or []}
+        missing = [realm_role(api, token, name) for name in roles if name not in held]
+        if not missing:
+            continue
+        api.request("POST", path, token, payload=missing)
+        held = {role["name"] for role in api.request("GET", path, token) or []}
+        if not set(roles) <= held:
+            raise RuntimeError("Service account role assignment verification failed")
+    return pending
 
 
 def client_role(api, token, owner, name):

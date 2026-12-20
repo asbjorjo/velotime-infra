@@ -15,6 +15,7 @@ class ServiceClientTests(unittest.TestCase):
         self.roles["velotime-user"] = {"id": "role-velotime-user", "name": "velotime-user"}
         self.client_roles = {}
         self.client_mapped = {}
+        self.account_roles = {}
         self.writes = []
         self.api = Mock()
         self.api.request.side_effect = self.request
@@ -25,6 +26,15 @@ class ServiceClientTests(unittest.TestCase):
 
     def request(self, method, path, token=None, payload=None):
         base = service_clients.CLIENTS_PATH
+        if path.endswith("/service-account-user"):
+            return {"id": "account-" + path.split("/")[-2]}
+        if path.startswith(service_clients.USERS_PATH + "/"):
+            held = self.account_roles.setdefault(path.split("/")[-3], {})
+            if method == "GET":
+                return [copy.deepcopy(role) for role in held.values()]
+            self.writes.append((method, path, copy.deepcopy(payload)))
+            held.update({role["name"]: role for role in payload})
+            return None
         if method == "POST" and path == service_clients.ROLES_PATH:
             self.writes.append((method, path, copy.deepcopy(payload)))
             self.roles[payload["name"]] = {"id": f"role-{payload['name']}", **payload}
@@ -107,6 +117,17 @@ class ServiceClientTests(unittest.TestCase):
             "name": "export-api", "description": service_clients.SERVICE_REALM_ROLES["export-api"]})])
         self.assertIn("export-api", self.roles)
 
+    def test_service_accounts_get_their_missing_roles(self):
+        self.add("stats", "velotime.statistics.processor")
+        self.add("export", "velotime.export.api")
+        self.account_roles["account-stats"] = {"statistics-processor": self.roles["statistics-processor"]}
+        pending = service_clients.ensure_service_account_roles(self.api, "token")
+        self.assertEqual(pending, ["velotime.webui.directory"])
+        self.assertEqual(self.writes, [("POST", f"{service_clients.USERS_PATH}/account-export/role-mappings/realm",
+                                        [self.roles["export-api"]])])
+        service_clients.ensure_service_account_roles(self.api, "token")
+        self.assertEqual(len(self.writes), 1)
+
     def test_existing_service_realm_roles_are_left_alone(self):
         service_clients.ensure_realm_roles(self.api, "token")
         self.assertEqual(self.writes, [])
@@ -180,12 +201,13 @@ class ServiceClientTests(unittest.TestCase):
 
 class AppClientsModeTests(unittest.TestCase):
     @patch("app_clients.authenticate", return_value="token")
+    @patch("service_clients.ensure_service_account_roles", return_value=[])
     @patch("service_clients.ensure_realm_roles")
     @patch("service_clients.clear_unbound_service_accounts")
     @patch("service_clients.ensure_service_accounts", return_value=[])
     @patch("service_clients.ensure_role_scopes", return_value=["velotime.webui"])
     @patch("app_clients.ensure_service_clients_full_scope")
-    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, unbound, realm_roles, authenticate):
+    def test_mapped_mode_replaces_full_scope(self, full_scope, role_scopes, accounts, unbound, realm_roles, account_roles, authenticate):
         import app_clients
         api = Mock()
         written = {}
@@ -214,6 +236,7 @@ class AppClientsModeTests(unittest.TestCase):
         accounts.assert_called_once_with(api, "token", [("c", "s")])
         unbound.assert_called_once_with(api, "token", [("c", "s")])
         realm_roles.assert_called_once_with(api, "token")
+        account_roles.assert_called_once_with(api, "token")
         self.assertEqual(pending, ["velotime.webui"])
 
 
