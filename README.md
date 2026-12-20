@@ -1092,6 +1092,7 @@ credentials and:
 | Vault secret | Source |
 | --- | --- |
 | `velotime-met-contact` | The contact for MET's User-Agent (set by hand in each cluster's vault **before** this ExternalSecret syncs; the fetcher stays off while it is empty) |
+| `velotime-azure-conditions-api-client-id`, `velotime-azure-tenant-id` | `terraform/identity` (development): the managed identity that receives track sensor readings from `velotime-timing` |
 
 The pods need egress to `https://api.met.no`. The migration uses `velotime-migration-database` like the other domains.
 
@@ -1101,6 +1102,13 @@ with `wait: true` that the `velotime` release depends on, so an ExternalSecret t
 the release. When production's chart tag moves to a release with the Conditions module, create the key in the
 production vault first, then move the ExternalSecret to the shared base and add the production values (2 replicas,
 192Mi / 512Mi) and migration domain.
+
+Track sensors (VeloTimer `docs/atmospheric-conditions-plan.md`, phase 4): agents send `AtmosphericReadingV1`, the
+Timing processor forwards `FacilityAtmosphericReadingV1` on `velotime-timing`, and the Conditions API consumes it from
+subscription `conditions` through its Keycloak-brokered managed identity (`velotime.azure.conditions-api`, Data
+Receiver; `conditions-api` in `development.tfvars`). The development topology patch carries both rules. Apply
+Terraform before Flux picks up the ExternalSecret change, or the missing vault key stalls the release. Production gets
+the same identity when it runs the Conditions module.
 
 #### Strava Session Export
 
