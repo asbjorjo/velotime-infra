@@ -138,6 +138,17 @@ spec:
       resources:
         requests:
           cpu: 5m
+    # Atmospheric conditions (VeloTimer docs/atmospheric-conditions-plan.md). Development only until production runs a
+    # chart with the Conditions API: older charts reject migrationJobs.domains.conditions in their values schema. The
+    # MET contact comes from the runtime Secret (Conditions__Met__Contact, vault secret velotime-met-contact).
+    module-conditions-api:
+      existingSecret: module-conditions-api
+      resources:
+        requests:
+          cpu: 5m
+    migrationJobs:
+      domains:
+        conditions: {existingSecret: velotime-migration-database}
     webui:
       # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
       # Needs a VeloTime chart with keycloakIdentity; older charts ignore it.

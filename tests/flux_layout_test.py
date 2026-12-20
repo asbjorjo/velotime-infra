@@ -509,6 +509,8 @@ class FluxLayoutTests(unittest.TestCase):
         domains = release["spec"]["values"]["migrationJobs"]["domains"]
         self.assertEqual(set(domains), {
             "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
+            # Development runs the chart from VeloTimer develop; production gets Conditions with its chart bump.
+            *(("conditions",) if self.CLUSTER == "clusters/development" else ()),
         })
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
@@ -538,6 +540,33 @@ class FluxLayoutTests(unittest.TestCase):
         for name in ("module-displays-api", "module-access-api"):
             with self.subTest(api=name):
                 self.assert_module_api_secret(release, name)
+
+    def test_conditions_api_reads_the_met_contact_from_the_vault_only(self):
+        if self.CLUSTER != "clusters/development":
+            # No vault key in production yet: a failing ExternalSecret would stall the velotime release.
+            self.assertFalse(any(
+                resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-conditions-api"
+                for resource in self.workloads["velotime-secrets"]
+            ))
+            return
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        self.assertEqual(release["spec"]["values"]["module-conditions-api"]["existingSecret"], "module-conditions-api")
+        self.assertNotIn("met", release["spec"]["values"]["module-conditions-api"])
+        secret = next(
+            resource for resource in self.workloads["velotime-secrets"]
+            if resource["kind"] == "ExternalSecret"
+            and resource["metadata"]["name"] == "module-conditions-api"
+        )
+        remote_keys = {entry["secretKey"]: entry["remoteRef"]["key"] for entry in secret["spec"]["data"]}
+        self.assertEqual(remote_keys["MET_CONTACT"], "velotime-met-contact")
+        self.assertEqual(remote_keys["VELOTIMEDB_POOL_NAME"], "velotime-database-pool-name")
+        template = secret["spec"]["target"]["template"]["data"]
+        self.assertEqual(template["Conditions__Met__Contact"], "{{ .MET_CONTACT }}")
+        self.assertIn("ConnectionStrings__velotimedb", template)
+        self.assertIn("ConnectionStrings__cache", template)
 
     def test_export_api_uses_vault_database_and_strava_credentials(self):
         release = next(
