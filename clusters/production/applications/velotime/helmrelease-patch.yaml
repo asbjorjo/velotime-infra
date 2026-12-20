@@ -145,13 +145,6 @@ spec:
           memory: 320Mi
         limits:
           memory: 768Mi
-    module-conditions-api:
-      replicaCount: 2
-      resources:
-        requests:
-          memory: 192Mi
-        limits:
-          memory: 512Mi
     module-access-api:
       replicaCount: 2
       resources:

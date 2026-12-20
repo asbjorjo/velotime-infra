@@ -509,7 +509,8 @@ class FluxLayoutTests(unittest.TestCase):
         domains = release["spec"]["values"]["migrationJobs"]["domains"]
         self.assertEqual(set(domains), {
             "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
-            "conditions",
+            # Development runs the chart from VeloTimer develop; production gets Conditions with its chart bump.
+            *(("conditions",) if self.CLUSTER == "clusters/development" else ()),
         })
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
@@ -541,6 +542,8 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assert_module_api_secret(release, name)
 
     def test_conditions_api_reads_the_met_contact_from_the_vault_only(self):
+        if self.CLUSTER != "clusters/development":
+            self.skipTest("Production gets the Conditions API values with the chart bump that brings the API.")
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
