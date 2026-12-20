@@ -135,6 +135,7 @@ def reconcile(api, operator, uris, mode="full", accounts=()):
         pending = service_clients.ensure_role_scopes(api, token)
     else:
         pending = ensure_service_clients_full_scope(api, token)
+    pending += [client for client in service_clients.ensure_service_account_roles(api, token) if client not in pending]
     pending += [client for client in service_clients.ensure_service_accounts(api, token, accounts) if client not in pending]
     service_clients.clear_unbound_service_accounts(api, token, accounts)
     return pending

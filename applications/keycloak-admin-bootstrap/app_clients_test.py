@@ -20,6 +20,11 @@ class AppClientTests(unittest.TestCase):
 
     def request(self, method, path, token=None, payload=None):
         base = app_clients.CLIENTS_PATH
+        if path.endswith("/service-account-user"):
+            return {"id": "account-" + path.split("/")[-2]}
+        if "/role-mappings/realm" in path:
+            # The service accounts hold their roles (service_clients_test covers assigning them).
+            return [{"name": name} for roles in app_clients.service_clients.SERVICE_ACCOUNT_ROLES.values() for name in roles]
         if path.startswith(f"/admin/realms/{app_clients.REALM}/roles/") and method == "GET":
             # The service realm roles exist (service_clients_test covers creating them).
             return {"name": path.rsplit("/", 1)[1]}
@@ -96,6 +101,7 @@ class AppClientTests(unittest.TestCase):
         self.clients["svc-1"] = {"id": "svc-1", "clientId": "velotime.webui.directory", "fullScopeAllowed": False,
                                  "serviceAccountsEnabled": True, "attributes": {"keep": "me"}}
         self.clients["svc-2"] = {"id": "svc-2", "clientId": "velotime.statistics.processor", "fullScopeAllowed": True}
+        self.clients["svc-3"] = {"id": "svc-3", "clientId": "velotime.export.api", "fullScopeAllowed": True}
         pending = self.reconcile()
         self.assertTrue(self.clients["svc-1"]["fullScopeAllowed"])
         self.assertTrue(self.clients["svc-1"]["serviceAccountsEnabled"])
