@@ -1092,8 +1092,9 @@ credentials and:
 | Vault secret | Source |
 | --- | --- |
 | `velotime-met-contact` | The contact for MET's User-Agent (set by hand in each cluster's vault **before** this ExternalSecret syncs; the fetcher stays off while it is empty) |
+| `velotime-frost-client-id` | A MET Frost client id for station observations (register at https://frost.met.no/auth/requestCredentials.html; set by hand **before** this ExternalSecret syncs; observations stay off while it is empty) |
 
-The pods need egress to `https://api.met.no`. The migration uses `velotime-migration-database` like the other domains.
+The pods need egress to `https://api.met.no` and `https://frost.met.no`. The migration uses `velotime-migration-database` like the other domains.
 
 For now only development runs it: the ExternalSecret is in the development `velotime-secrets` overlay and the values
 and `conditions` migration domain in the development HelmRelease patch. `velotime-secrets` is a Flux Kustomization
