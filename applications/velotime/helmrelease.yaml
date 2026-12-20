@@ -33,6 +33,9 @@ spec:
       existingSecret: module-notifications-api
     module-displays-api:
       existingSecret: module-displays-api
+    # Atmospheric conditions: the MET contact comes from the runtime Secret (Conditions__Met__Contact).
+    module-conditions-api:
+      existingSecret: module-conditions-api
     module-access-api:
       existingSecret: module-access-api
     module-export-api:
@@ -60,6 +63,7 @@ spec:
         displays: {existingSecret: velotime-migration-database}
         access: {existingSecret: velotime-migration-database}
         export: {existingSecret: velotime-migration-database}
+        conditions: {existingSecret: velotime-migration-database}
     messageBusTopology:
       existingSecret:
         name: velotime-messagebus-management

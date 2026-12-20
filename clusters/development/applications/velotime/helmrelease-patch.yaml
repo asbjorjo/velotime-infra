@@ -138,6 +138,10 @@ spec:
       resources:
         requests:
           cpu: 5m
+    module-conditions-api:
+      resources:
+        requests:
+          cpu: 5m
     webui:
       # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
       # Needs a VeloTime chart with keycloakIdentity; older charts ignore it.

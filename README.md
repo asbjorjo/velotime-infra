@@ -1082,6 +1082,19 @@ Then test both login buttons with authorized test accounts, including existing
 account linking. No live OAuth credentials or login tests are run by repository
 unit tests.
 
+#### Atmospheric conditions (MET Norway)
+
+VeloTimer's Conditions service (`module-conditions-api`) fetches MET Norway's Locationforecast for facilities with a
+map pin. MET's terms require a contact (an e-mail address or URL) in the User-Agent; both repositories are public,
+so the contact lives only in Key Vault. Its `module-conditions-api` ExternalSecret reads the usual database and cache
+credentials and:
+
+| Vault secret | Source |
+| --- | --- |
+| `velotime-met-contact` | The contact for MET's User-Agent (set by hand in each cluster's vault **before** this ExternalSecret syncs; the fetcher stays off while it is empty) |
+
+The pods need egress to `https://api.met.no`. The migration uses `velotime-migration-database` like the other domains.
+
 #### Strava Session Export
 
 VeloTimer's Export service (`module-export-api`) sends riders' sessions to Strava with a consent of its own,
