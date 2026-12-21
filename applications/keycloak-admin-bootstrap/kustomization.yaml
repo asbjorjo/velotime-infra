@@ -18,3 +18,4 @@ configMapGenerator:
       - realm_email.py
       - azure_federation.py
       - service_clients.py
+      - mcp_clients.py

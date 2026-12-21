@@ -4,6 +4,7 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 
 from bootstrap import APIError, KeycloakAPI, REALM, authenticate, credentials
+import mcp_clients
 import service_clients
 
 
@@ -99,7 +100,7 @@ def ensure_scopes(api, token, client_id, scopes):
                 api.request("PUT", f"{CLIENTS_PATH}/{client_id}/{kind}/{scopes[name]}", token)
 
 
-def reconcile(api, operator, uris, mode="full", accounts=()):
+def reconcile(api, operator, uris, mode="full", accounts=(), mcp_resources=()):
     token = authenticate(api, operator)
     if token is None:
         raise RuntimeError("Permanent operator authentication failed")
@@ -131,6 +132,8 @@ def reconcile(api, operator, uris, mode="full", accounts=()):
     if mismatched:
         raise RuntimeError("Apps client verification failed")
     service_clients.ensure_realm_roles(api, token)
+    # Before the service account bindings: they bind velotime.mcp.server once it exists.
+    mcp_clients.reconcile(api, token, mcp_resources)
     if mode == "mapped":
         pending = service_clients.ensure_role_scopes(api, token)
     else:
@@ -145,7 +148,8 @@ def main():
     try:
         pending = reconcile(KeycloakAPI(), credentials("/credentials/operator"), redirect_uris(os.environ.get("VELOTIME_APPS_REDIRECT_URIS")),
                             service_clients.scope_mode(os.environ.get("CLIENT_ROLE_SCOPES")),
-                            service_clients.service_accounts(os.environ.get("VELOTIME_SERVICE_CLIENT_ACCOUNTS")))
+                            service_clients.service_accounts(os.environ.get("VELOTIME_SERVICE_CLIENT_ACCOUNTS")),
+                            mcp_clients.resources(os.environ.get("VELOTIME_MCP_RESOURCES")))
     except APIError as error:
         print(f"Apps client reconciliation failed (HTTP {error.status}); check operator permissions and realm readiness.", file=sys.stderr)
         return 1
