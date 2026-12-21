@@ -61,6 +61,14 @@ class AppClientTests(unittest.TestCase):
     def reconcile(self, uris=None):
         return app_clients.reconcile(self.api, {"client-id": "operator"}, uris or app_clients.redirect_uris(None))
 
+    def test_mcp_clients_exist_before_the_service_accounts_are_bound(self):
+        order = []
+        with patch("app_clients.mcp_clients.reconcile", side_effect=lambda api, token, urls: order.append(("mcp", urls))), \
+                patch("app_clients.service_clients.ensure_service_accounts", side_effect=lambda api, token, accounts: order.append(("bind", accounts)) or []):
+            app_clients.reconcile(self.api, {"client-id": "operator"}, app_clients.redirect_uris(None),
+                                  accounts=[("velotime.mcp.server", "velotime:velotime-mcp")], mcp_resources=["https://mcp.example.net/"])
+        self.assertEqual([("mcp", ["https://mcp.example.net/"]), ("bind", [("velotime.mcp.server", "velotime:velotime-mcp")])], order)
+
     def test_creates_a_public_pkce_client_with_consent_and_the_api_audience_scope(self):
         self.reconcile()
         client = self.clients["internal-1"]

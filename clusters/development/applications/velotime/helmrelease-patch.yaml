@@ -93,6 +93,13 @@ spec:
             namespace: gateway-system
         hostnames:
           - mcp.development.veloti.me
+      # Sign-in through Keycloak (phase 2): tokens for this URL (client scope velotime-mcp), swapped for API tokens by
+      # velotime.mcp.server, which signs in with the pod's service account token (keycloak-app-clients binds it).
+      # Needs a VeloTime chart with mcp.oauth; older charts ignore it.
+      oauth:
+        resource: https://mcp.development.veloti.me/
+      keycloakIdentity:
+        enabled: true
     # Fewer Service Bus session slots than the app default (32) for the smaller dev cluster.
     # Needs a VeloTime chart with messaging.consumer.maxConcurrentSessions on the processors.
     module-timing-processor:

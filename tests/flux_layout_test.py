@@ -721,6 +721,15 @@ class FluxLayoutTests(unittest.TestCase):
                     wired += 1
                     self.assertIn(account, service.values())
                     client = next(c for c, a in service.items() if a == account)
+                    if client == "velotime.mcp.server":
+                        # No CR: the app-clients job creates the MCP token exchange client (mcp_clients.py) when it
+                        # knows the MCP server's URL, and the binding moves it to federated-jwt.
+                        job = next(r for r in self.workloads["keycloak-admin-bootstrap"]
+                                   if r["kind"] == "CronJob" and r["metadata"]["name"] == "keycloak-app-clients")
+                        variables = {e["name"]: e.get("value") for e in
+                                     job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]}
+                        self.assertEqual(values[name]["oauth"]["resource"], variables.get("VELOTIME_MCP_RESOURCES"))
+                        continue
                     self.assertEqual(clients[client]["spec"]["client"]["auth"]["method"], "federated-jwt")
                 if not azure.get("enabled"):
                     continue
