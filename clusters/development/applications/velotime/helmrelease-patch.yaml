@@ -79,6 +79,20 @@ spec:
             namespace: gateway-system
         hostnames:
           - api.development.veloti.me
+    # MCP server for AI assistants on its own host (VeloTimer docs/mcp-server-plan.md, phase 1: personal access tokens
+    # with mcp:read). The MCP endpoint is the host's root. Needs a VeloTime chart with the mcp subchart; older charts
+    # ignore this block.
+    mcp:
+      enabled: true
+      resources:
+        requests:
+          cpu: 5m
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - mcp.development.veloti.me
     # Fewer Service Bus session slots than the app default (32) for the smaller dev cluster.
     # Needs a VeloTime chart with messaging.consumer.maxConcurrentSessions on the processors.
     module-timing-processor:
