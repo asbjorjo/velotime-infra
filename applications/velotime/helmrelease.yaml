@@ -37,6 +37,8 @@ spec:
       existingSecret: module-access-api
     module-export-api:
       existingSecret: module-export-api
+    module-conditions-api:
+      existingSecret: module-conditions-api
     module-statistics-api:
       existingSecret: module-statistics-api
     module-statistics-processor:
@@ -60,6 +62,7 @@ spec:
         displays: {existingSecret: velotime-migration-database}
         access: {existingSecret: velotime-migration-database}
         export: {existingSecret: velotime-migration-database}
+        conditions: {existingSecret: velotime-migration-database}
     messageBusTopology:
       existingSecret:
         name: velotime-messagebus-management

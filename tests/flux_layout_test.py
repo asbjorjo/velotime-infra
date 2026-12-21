@@ -509,8 +509,7 @@ class FluxLayoutTests(unittest.TestCase):
         domains = release["spec"]["values"]["migrationJobs"]["domains"]
         self.assertEqual(set(domains), {
             "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
-            # Development runs the chart from VeloTimer develop; production gets Conditions with its chart bump.
-            *(("conditions",) if self.CLUSTER == "clusters/development" else ()),
+            "conditions",
         })
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
@@ -542,13 +541,6 @@ class FluxLayoutTests(unittest.TestCase):
                 self.assert_module_api_secret(release, name)
 
     def test_conditions_api_reads_the_met_contact_from_the_vault_only(self):
-        if self.CLUSTER != "clusters/development":
-            # No vault key in production yet: a failing ExternalSecret would stall the velotime release.
-            self.assertFalse(any(
-                resource["kind"] == "ExternalSecret" and resource["metadata"]["name"] == "module-conditions-api"
-                for resource in self.workloads["velotime-secrets"]
-            ))
-            return
         release = next(
             resource for resource in self.workloads["velotime"]
             if resource["kind"] == "HelmRelease"
@@ -567,6 +559,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(template["Conditions__Met__Contact"], "{{ .MET_CONTACT }}")
         self.assertEqual(remote_keys["FROST_CLIENT_ID"], "velotime-frost-client-id")
         self.assertEqual(template["Conditions__Frost__ClientId"], "{{ .FROST_CLIENT_ID }}")
+        self.assertEqual(remote_keys["AzureIdentity__ClientId"], "velotime-azure-conditions-api-client-id")
         self.assertIn("ConnectionStrings__velotimedb", template)
         self.assertIn("ConnectionStrings__cache", template)
 
@@ -1546,7 +1539,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
     HTTP_SERVICES = (
         "webui", "module-timing-api", "module-facilities-api", "module-statistics-api",
         "module-profiles-api", "module-notifications-api", "module-displays-api", "module-access-api",
-        "module-export-api",
+        "module-export-api", "module-conditions-api",
     )
 
     test_bootstrap_runs_as_velotime_hook_after_migrations = None
@@ -1847,6 +1840,7 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         expected = {
             "module-access-api": ("192Mi", "512Mi"),
             "module-export-api": ("192Mi", "512Mi"),
+            "module-conditions-api": ("192Mi", "512Mi"),
             "module-notifications-api": ("192Mi", "512Mi"),
             "module-profiles-api": ("192Mi", "512Mi"),
             "module-displays-api": ("320Mi", "768Mi"),
