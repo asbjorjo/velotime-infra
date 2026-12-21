@@ -185,6 +185,9 @@ spec:
       # Development keeps the ASP.NET Core Development environment (access token debug page, developer exception
       # page). The chart defaults to Production from VeloTimer 2.5.0; older charts hardcode Development.
       environment: Development
+      # The MCP server's address under Account → Security "Connected assistants" (VeloTimer docs/mcp-server-plan.md,
+      # phase 4). Older charts ignore it.
+      mcpUrl: https://mcp.development.veloti.me/
       replicaCount: 1
       resources:
         requests:
