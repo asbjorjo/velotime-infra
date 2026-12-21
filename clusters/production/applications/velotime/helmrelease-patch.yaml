@@ -175,6 +175,21 @@ spec:
         keycloakClientId: velotime.export.api
         keycloakScope: velotime.azure.export-api
         serviceBusNamespace: velotime-production.servicebus.windows.net
+    # Atmospheric conditions (VeloTimer 2.12.0, docs/atmospheric-conditions-plan.md): MET forecasts and Frost
+    # observations (one replica claims each fetch), and track sensor readings from velotime-timing (subscription
+    # conditions) through its Keycloak-brokered managed identity (conditions-api, Data Receiver). Client and tenant IDs
+    # come from the Secret.
+    module-conditions-api:
+      replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.conditions-api
+        serviceBusNamespace: velotime-production.servicebus.windows.net
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
     # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder

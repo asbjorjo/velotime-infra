@@ -159,11 +159,9 @@ spec:
       resources:
         requests:
           cpu: 5m
-    # Atmospheric conditions (VeloTimer docs/atmospheric-conditions-plan.md). Development only until production runs a
-    # chart with the Conditions API: older charts reject migrationJobs.domains.conditions in their values schema. The
-    # MET contact comes from the runtime Secret (Conditions__Met__Contact, vault secret velotime-met-contact).
+    # Atmospheric conditions (VeloTimer docs/atmospheric-conditions-plan.md). The Secret and migration domain are in the
+    # shared base; the MET contact comes from it (Conditions__Met__Contact, vault secret velotime-met-contact).
     module-conditions-api:
-      existingSecret: module-conditions-api
       # Track sensor readings (phase 4) from velotime-timing through its own Keycloak-brokered managed identity (Data
       # Receiver); client and tenant IDs come from the Secret. Needs a VeloTime chart with module-conditions-api
       # azureIdentity (VeloTimer #499); older charts ignore it.
@@ -174,9 +172,6 @@ spec:
       resources:
         requests:
           cpu: 5m
-    migrationJobs:
-      domains:
-        conditions: {existingSecret: velotime-migration-database}
     webui:
       # The user directory client (velotime.webui.directory) takes the pod's service account token instead of the secret.
       # Needs a VeloTime chart with keycloakIdentity; older charts ignore it.
