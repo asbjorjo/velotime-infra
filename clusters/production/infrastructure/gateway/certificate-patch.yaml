@@ -15,3 +15,5 @@ spec:
     - www.veloti.me
     - auth.veloti.me
     - api.veloti.me
+    # The MCP server for AI assistants (VeloTimer docs/mcp-server-plan.md); external-dns publishes it from its route.
+    - mcp.veloti.me

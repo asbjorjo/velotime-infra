@@ -1630,7 +1630,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         )
         self.assertEqual(
             set(certificate["spec"]["dnsNames"]),
-            {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "skati.me"},
+            {"production.veloti.me", "veloti.me", "www.veloti.me", "auth.veloti.me", "api.veloti.me", "mcp.veloti.me",
+             "skati.me"},
         )
         values = self.release("velotime")["spec"]["values"]
         self.assertEqual(values["webui"]["httpRoute"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
@@ -1649,6 +1650,10 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
             values["module-statistics-api"]["httpRoute"]["hostnames"], ["api.veloti.me"],
         )
         self.assertFalse(values["module-statistics-api"]["openApi"]["enabled"])
+        # The MCP server on its own host, signing in for that URL; the WebUI shows the same address.
+        self.assertEqual(values["mcp"]["httpRoute"]["hostnames"], ["mcp.veloti.me"])
+        self.assertEqual(values["mcp"]["oauth"]["resource"], "https://mcp.veloti.me/")
+        self.assertEqual(values["webui"]["mcpUrl"], "https://mcp.veloti.me/")
         route = next(
             resource for resource in self.workloads["keycloak"] if resource["kind"] == "HTTPRoute"
         )

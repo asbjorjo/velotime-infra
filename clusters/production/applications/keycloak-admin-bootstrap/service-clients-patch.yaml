@@ -23,5 +23,10 @@ spec:
                     [
                     {"clientId": "velotime.statistics.processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
                     {"clientId": "velotime.export.api", "serviceAccount": "velotime:velotime-module-export-api"},
-                    {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"}
+                    {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"},
+                    {"clientId": "velotime.mcp.server", "serviceAccount": "velotime:velotime-mcp"}
                     ]
+                # AI assistant sign-in through the MCP server (VeloTimer docs/mcp-server-plan.md, phase 2):
+                # the velotime-mcp client and scope and the velotime.mcp.server token exchange client.
+                - name: VELOTIME_MCP_RESOURCES
+                  value: https://mcp.veloti.me/
