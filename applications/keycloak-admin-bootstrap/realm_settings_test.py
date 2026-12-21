@@ -28,25 +28,33 @@ class RealmSettingsTests(unittest.TestCase):
     def test_selects_the_theme_and_languages_without_touching_other_settings(self):
         self.assertTrue(realm_settings.reconcile(self.api, {"client-id": "operator"}))
 
-        self.assertEqual([realm_settings.SETTINGS], self.writes)
+        self.assertEqual([{**realm_settings.SESSION_SETTINGS, **realm_settings.THEME_SETTINGS}], self.writes)
         self.assertEqual("velotime", self.realm["loginTheme"])
         self.assertEqual(["en", "nb"], self.realm["supportedLocales"])
         self.assertNotIn("registrationAllowed", self.writes[0])
 
     def test_writes_nothing_when_the_realm_already_matches(self):
-        self.realm.update(copy.deepcopy(realm_settings.SETTINGS))
+        self.realm.update(copy.deepcopy(realm_settings.SESSION_SETTINGS))
+        self.realm.update(copy.deepcopy(realm_settings.THEME_SETTINGS))
         self.realm["supportedLocales"] = ["nb", "en"]
 
         self.assertTrue(realm_settings.reconcile(self.api, {"client-id": "operator"}))
 
         self.assertEqual([], self.writes)
 
-    def test_leaves_the_realm_alone_while_keycloak_lacks_the_theme(self):
+    def test_sets_only_the_session_lifetimes_while_keycloak_lacks_the_theme(self):
         self.themes = ["keycloak", "keycloak.v2"]
 
         self.assertFalse(realm_settings.reconcile(self.api, {"client-id": "operator"}))
 
-        self.assertEqual([], self.writes)
+        self.assertEqual([realm_settings.SESSION_SETTINGS], self.writes)
+        self.assertIsNone(self.realm["loginTheme"])
+
+    def test_keeps_people_signed_in_at_least_as_long_as_the_webui_cookie(self):
+        day = 24 * 60 * 60
+        self.assertGreaterEqual(realm_settings.SESSION_SETTINGS["offlineSessionIdleTimeout"], 30 * day)
+        self.assertLessEqual(realm_settings.SESSION_SETTINGS["ssoSessionIdleTimeoutRememberMe"],
+                             realm_settings.SESSION_SETTINGS["ssoSessionMaxLifespanRememberMe"])
 
     def test_fails_when_the_update_does_not_stick(self):
         self.request_original = self.request

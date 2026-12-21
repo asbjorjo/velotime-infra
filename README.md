@@ -1012,7 +1012,10 @@ Keep the image's Keycloak version on the operator's version when either moves.
 
 The `keycloak-realm-settings` CronJob (in `keycloak-admin-bootstrap`) sets the realm's display name to VeloTime,
 selects the `velotime` login theme and enables English and Norwegian bokmål (`en`, `nb`) every 15 minutes, on new
-and existing realms. While Keycloak runs an image without the theme, it leaves the realm unchanged.
+and existing realms. While Keycloak runs an image without the theme, it leaves the theme unchanged. The same job sets
+the session lifetimes: "Remember me" on the login page keeps the Keycloak session for 14 idle days (30 days at most),
+and offline sessions (the WebUI's refresh token behind its 30-day sliding sign-in cookie) last 30 idle days. Without
+"Remember me", the Keycloak defaults stay (30 minutes idle, 10 hours at most).
 
 #### Google, Facebook And Strava Login
 
