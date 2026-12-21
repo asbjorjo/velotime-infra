@@ -8,3 +8,5 @@ charts
 !app/velotime/charts/*.tgz
 .devcontainer/devcontainer-lock.json
 state-backup/
+__pycache__/
+*.py[cod]
