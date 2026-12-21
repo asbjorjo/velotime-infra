@@ -142,15 +142,16 @@ class McpClientTests(unittest.TestCase):
         self.assertEqual({"basic", "velotime-mcp"}, self.keycloak.scope_names("velotime-mcp", "default-client-scopes"))
         self.assertNotIn("velotime", self.keycloak.scope_names("velotime-mcp", "optional-client-scopes"))
 
-    def test_exchange_client_is_confidential_with_token_exchange_the_api_scope_and_the_admin_role_only(self):
+    def test_exchange_client_is_confidential_with_token_exchange_the_api_scope_and_no_roles(self):
         self.reconcile()
         client = self.keycloak.client("velotime.mcp.server")
         self.assertFalse(client["publicClient"])
         self.assertFalse(client["standardFlowEnabled"])
         self.assertFalse(client["serviceAccountsEnabled"])
         self.assertEqual("true", client["attributes"]["standard.token.exchange.enabled"])
-        self.assertIn("velotime", self.keycloak.scope_names("velotime.mcp.server", "default-client-scopes"))
-        self.assertEqual({"velotime-admin"}, self.keycloak.realm_mappings[client["id"]])
+        self.assertEqual({"basic", "velotime"}, self.keycloak.scope_names("velotime.mcp.server", "default-client-scopes"))
+        self.assertFalse(client["fullScopeAllowed"])
+        self.assertEqual(set(), self.keycloak.realm_mappings.get(client["id"], set()))
 
     def test_repeat_runs_keep_the_binding_restore_settings_and_drop_stray_scopes_and_mappers(self):
         self.reconcile()

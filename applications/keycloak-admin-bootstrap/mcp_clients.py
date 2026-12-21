@@ -25,10 +25,11 @@ REDIRECT_URIS = (
 )
 PUBLIC_SCOPES = ("basic", SCOPE)
 PUBLIC_OPTIONAL_SCOPES = ("offline_access",)
-# The exchanged token is an ordinary API token: the realm's API audience, subject and roles.
-EXCHANGE_SCOPES = ("basic", "roles", "velotime")
-# VeloTime reads only the platform administrator role from realm_access.
-EXCHANGE_REALM_ROLES = ("velotime-admin",)
+# The exchanged token carries the API audience and the rider's subject, and no roles: the MCP server only reads, and
+# the APIs hold its tokens (azp velotime.mcp.server) to the endpoints that allow mcp:read (VeloTimer
+# McpDelegatedTokens), so even a platform administrator's assistant gets no admin access.
+EXCHANGE_SCOPES = ("basic", "velotime")
+EXCHANGE_REALM_ROLES = ()
 CLIENTS_PATH = f"/admin/realms/{REALM}/clients"
 SCOPES_PATH = f"/admin/realms/{REALM}/client-scopes"
 MAPPER_PREFIX = "mcp-"
