@@ -1111,8 +1111,9 @@ Track sensors (VeloTimer `docs/atmospheric-conditions-plan.md`, phase 4): agents
 Timing processor forwards `FacilityAtmosphericReadingV1` on `velotime-timing`, and the Conditions API consumes it from
 subscription `conditions` through its Keycloak-brokered managed identity (`velotime.azure.conditions-api`, Data
 Receiver; `conditions-api` in `development.tfvars`). The development topology patch carries both rules. Apply
-Terraform before Flux picks up the ExternalSecret change, or the missing vault key stalls the release. Production gets
-the same identity when it runs the Conditions module.
+Terraform before Flux picks up the ExternalSecret change, or the missing vault key stalls the release. Production has the
+same identity (`conditions-api` in `production.tfvars`, federated in the production `keycloak-azure-federation`
+patch), created ahead of the chart bump that brings the Conditions module so its vault key exists first.
 
 #### Strava Session Export
 
