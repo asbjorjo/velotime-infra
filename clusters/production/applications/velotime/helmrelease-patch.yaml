@@ -264,6 +264,9 @@ spec:
           memory: 384Mi
         limits:
           memory: 1Gi
+      # The MCP server's address under Account → Security "Connected assistants" (VeloTimer docs/mcp-server-plan.md,
+      # phase 4). Older charts ignore it.
+      mcpUrl: https://mcp.veloti.me/
       # veloti.me is accepted ahead of the v1 cut-over, which moves its Terraform-owned apex A record
       # (gateway_floating_ip; production external-dns skips it). production.veloti.me keeps working.
       httpRoute:
@@ -276,6 +279,28 @@ spec:
         - sport: LongTrackSkating
           hostnames:
             - skati.me
+    # MCP server for AI assistants on its own host (VeloTimer docs/mcp-server-plan.md). The MCP endpoint is the host's
+    # root. Needs a stable VeloTime release with the mcp subchart; older charts ignore this block. Sign-in through
+    # Keycloak: tokens for this URL (client scope velotime-mcp), swapped for API tokens by velotime.mcp.server, which
+    # signs in with the pod's service account token (keycloak-app-clients binds it).
+    mcp:
+      enabled: true
+      replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
+      httpRoute:
+        parentRefs:
+          - name: gateway
+            namespace: gateway-system
+        hostnames:
+          - mcp.veloti.me
+      oauth:
+        resource: https://mcp.veloti.me/
+      keycloakIdentity:
+        enabled: true
     # Managed Valkey from Terraform.
     valkey:
       replicaCount: 0
