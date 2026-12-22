@@ -583,9 +583,9 @@ Workload Identity does not work. Instead:
 1. A pod's projected service account token (audience: the Keycloak realm issuer) authenticates its own Keycloak client
    (`federated-jwt`, Kubernetes identity provider). `keycloak-admin-bootstrap`'s `keycloak-azure-federation` CronJob
    keeps the provider and the clients listed in `AZURE_FEDERATED_CLIENTS` in shape (empty in the base; the development
-   and production overlays list every Service Bus host: Statistics and Timing processors, Timing and Facilities APIs,
-   and the topology hook job's `velotime-messagebus-topology` ServiceAccount). The replay lanes run as their
-   processor's ServiceAccount and share its identity.
+   and production overlays list every Service Bus host: Statistics and Timing processors, Timing, Facilities,
+   Statistics and Conditions APIs, and the topology hook job's `velotime-messagebus-topology` ServiceAccount). The
+   replay lanes run as their processor's ServiceAccount and share its identity.
 2. Keycloak answers with a token whose `aud` is `api://AzureADTokenExchange` and whose `sub` is the client ID.
 3. `terraform/identity` creates one user-assigned managed identity per `azure_federated_identities` entry, a federated
    credential trusting `azure_federation_issuer` with that subject, and its Service Bus data roles on the namespace. It

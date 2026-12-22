@@ -19,6 +19,7 @@ spec:
                     [
                     {"clientId": "velotime.azure.timing-processor", "serviceAccount": "velotime:velotime-module-timing-processor"},
                     {"clientId": "velotime.azure.timing-api", "serviceAccount": "velotime:velotime-module-timing-api"},
+                    {"clientId": "velotime.azure.statistics-api", "serviceAccount": "velotime:velotime-module-statistics-api"},
                     {"clientId": "velotime.azure.facilities-api", "serviceAccount": "velotime:velotime-module-facilities-api"},
                     {"clientId": "velotime.azure.conditions-api", "serviceAccount": "velotime:velotime-module-conditions-api"},
                     {"clientId": "velotime.azure.messagebus-topology", "serviceAccount": "velotime:velotime-messagebus-topology"}
