@@ -116,6 +116,13 @@ spec:
           memory: 512Mi
         limits:
           memory: 1Gi
+      # Riding session change events (device recording uploads and deletes) through the Keycloak-brokered managed
+      # identity (Data Sender). Client and tenant IDs come from the Secret (velotime-secrets patch). Needs a VeloTime
+      # chart whose module-statistics-api renders the azureIdentity ServiceAccount.
+      azureIdentity:
+        enabled: true
+        keycloakClientId: velotime.azure.statistics-api
+        serviceBusNamespace: velotime-production.servicebus.windows.net
       openApi:
         enabled: false
       httpRoute:

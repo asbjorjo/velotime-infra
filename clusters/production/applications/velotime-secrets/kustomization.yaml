@@ -19,6 +19,10 @@ patches:
     target:
       kind: ExternalSecret
       name: module-timing-api
+  - path: statistics-api-azure-identity-patch.yaml
+    target:
+      kind: ExternalSecret
+      name: module-statistics-api
   - path: facilities-api-azure-identity-patch.yaml
     target:
       kind: ExternalSecret
