@@ -82,6 +82,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - api.veloti.me
         rules:
@@ -129,6 +130,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - api.veloti.me
     module-profiles-api:
@@ -302,6 +304,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - mcp.veloti.me
       oauth:

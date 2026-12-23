@@ -802,6 +802,14 @@ and cross-layer component dependencies, and evaluate gate CEL expressions agains
 missing, stale, progressing, failed, and Ready child statuses. They do not prove
 live controller readiness, external connectivity, or a safe inventory handoff.
 
+#### HTTP to HTTPS redirect
+
+In both clusters `infrastructure/gateway/https-redirect.yaml` answers plain HTTP with a 301 to the same URL over HTTPS.
+It names no host, and a route that does name one wins over it, so every application route sets
+`sectionName: port-443` in its `parentRefs`. Two kinds of route stay on port 80: `www-redirect`, which goes straight to
+`https://veloti.me`, and the temporary routes cert-manager creates for HTTP-01 challenges. While a challenge is open,
+plain HTTP to other paths on that host can answer 404 instead of the redirect.
+
 #### Production overlay
 
 `clusters/production` mirrors `clusters/development` file by file (VeloTimer
