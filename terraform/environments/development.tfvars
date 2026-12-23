@@ -76,4 +76,4 @@ email_domain = "mail.development.veloti.me"
 agent_registry_enabled      = true
 agent_registry_owner        = false
 agent_registry_token_prefix = "agent-dev-"
-agent_registry_images       = ["agents/velotime-agent-x2:alpha", "agents/velotime-agent-p3:alpha"]
+agent_registry_images       = ["agents/velotime-agent-x2:alpha", "agents/velotime-agent-p3:alpha", "agents/velotime-agent-atmos:alpha"]
