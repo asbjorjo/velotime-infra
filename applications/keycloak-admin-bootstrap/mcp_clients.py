@@ -5,8 +5,8 @@ import service_clients
 
 
 # Sign-in for AI assistants through the VeloTime MCP server (VeloTimer docs/mcp-server-plan.md "Signing in", phase 2).
-# Assistants (Claude's custom connectors, GitHub Copilot in VS Code, Claude Code) enter the public client id
-# velotime-mcp; its tokens carry only the rider's subject and the velotime-mcp scope, whose audience is the MCP server
+# Assistants (Claude's and Mistral's custom connectors, GitHub Copilot in VS Code, Claude Code) enter the public client
+# id velotime-mcp; its tokens carry only the rider's subject and the velotime-mcp scope, whose audience is the MCP server
 # (and the exchange client, which Keycloak's standard token exchange requires). The MCP server swaps them for API
 # tokens through the confidential client velotime.mcp.server, which authenticates with the MCP pod's service account
 # token (VELOTIME_SERVICE_CLIENT_ACCOUNTS binds it). Runs only when VELOTIME_MCP_RESOURCES names the server's URLs.
@@ -17,9 +17,12 @@ CONSENT_TEXT = "Read your VeloTime lap times, results and the tracks"
 REDIRECT_URIS = (
     # Claude on the web, Desktop and mobile.
     "https://claude.ai/api/mcp/auth_callback",
+    # Mistral on the web and mobile (Vibe, formerly Le Chat) and Mistral Studio connectors.
+    "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
     # GitHub Copilot in VS Code (vscode.dev and desktop).
     "https://vscode.dev/redirect",
-    # Native clients (Claude Code, VS Code, JetBrains) on the loopback address; Keycloak ignores its port (RFC 8252 7.3).
+    # Native clients (Claude Code, Mistral Vibe CLI, VS Code, JetBrains) on the loopback address; Keycloak ignores its
+    # port (RFC 8252 7.3).
     "http://127.0.0.1/*",
     "http://localhost/*",
 )

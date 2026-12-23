@@ -137,6 +137,7 @@ class McpClientTests(unittest.TestCase):
         self.assertFalse(client["fullScopeAllowed"])
         self.assertEqual("S256", client["attributes"]["pkce.code.challenge.method"])
         self.assertIn("https://claude.ai/api/mcp/auth_callback", client["redirectUris"])
+        self.assertIn("https://callback.mistral.ai/v1/integrations_auth/oauth2_callback", client["redirectUris"])
         self.assertIn("https://vscode.dev/redirect", client["redirectUris"])
         self.assertIn("http://127.0.0.1/*", client["redirectUris"])
         self.assertEqual({"basic", "velotime-mcp"}, self.keycloak.scope_names("velotime-mcp", "default-client-scopes"))
