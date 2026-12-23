@@ -20,7 +20,15 @@ spec:
     # schedule either, so the single replica is replaced in place (a brief operator gap; the agents keep routing).
     operator:
       replicas: 1
+      # Only cilium-operator reads the gatewayAPI settings, and only when it starts. Restart it when they change, so
+      # enableProxyProtocol below takes effect in the same rollout as the load balancer's side of it.
+      rollOutPods: true
       updateStrategy:
         rollingUpdate:
           maxSurge: 0
           maxUnavailable: 1
+    # The gateway takes the visitor's address from the PROXY protocol header the load balancer adds
+    # (outbound_proxy_protocol in ../gateway/patch-upcloud-annotations.yaml). It then refuses connections without
+    # that header, so change both together (README, Client addresses at the gateway).
+    gatewayAPI:
+      enableProxyProtocol: true

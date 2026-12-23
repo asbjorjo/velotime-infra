@@ -12,6 +12,8 @@ spec:
       # A node leaves rotation after 2 failed checks 3 s apart and returns after 2 good ones. Setting properties
       # replaces the CCM defaults, so timeout_server and timeout_tunnel repeat them (tunnel keeps WebSockets and SSE
       # open for an hour).
+      # outbound_proxy_protocol tells the gateway the visitor's address; it goes together with
+      # gatewayAPI.enableProxyProtocol in ../cilium/helmrelease-patch.yaml (README, Client addresses at the gateway).
       service.beta.kubernetes.io/upcloud-load-balancer-config: |
         {
           "plan": "essentials",
@@ -20,7 +22,7 @@ spec:
             {"name": "port-443", "mode": "tcp", "port": 443}
           ],
           "backends": [
-            {"name": "port-80", "properties": {"timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}},
-            {"name": "port-443", "properties": {"timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}}
+            {"name": "port-80", "properties": {"outbound_proxy_protocol": "v2", "timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}},
+            {"name": "port-443", "properties": {"outbound_proxy_protocol": "v2", "timeout_server": 10, "timeout_tunnel": 3600, "health_check_interval": 3, "health_check_fall": 2, "health_check_rise": 2}}
           ]
         }

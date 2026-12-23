@@ -810,6 +810,44 @@ It names no host, and a route that does name one wins over it, so every applicat
 `https://veloti.me`, and the temporary routes cert-manager creates for HTTP-01 challenges. While a challenge is open,
 plain HTTP to other paths on that host can answer 404 instead of the redirect.
 
+#### Client addresses at the gateway
+
+The load balancer passes TCP connections on, so by itself it hides who is calling: the gateway sees the load
+balancer's address for every visitor. In development the load balancer therefore starts each connection with a PROXY
+protocol v2 header that holds the visitor's address, and the gateway puts that address last in `X-Forwarded-For`,
+where the VeloTime APIs read it for their limits per address. Production does not do this yet.
+
+Two settings make this work, and each cluster has both or neither (the layout tests check it):
+
+- `outbound_proxy_protocol: v2` on both backends in `clusters/<environment>/infrastructure/gateway/patch-upcloud-annotations.yaml`
+- `gatewayAPI.enableProxyProtocol: true` in `clusters/<environment>/infrastructure/cilium/helmrelease-patch.yaml`,
+  with `operator.rollOutPods: true` so that cilium-operator restarts and reads it
+
+**Switching it on or off interrupts every site behind the gateway** until both sides have changed, because Cilium's
+gateway accepts either only connections with the header or only connections without it. Flux applies both from one
+commit. Expect up to a few minutes, so do it when nobody is riding. To go back, revert the commit, which interrupts
+the sites in the same way.
+
+VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` belongs in the same change: without visitors'
+own addresses, everyone would share that one limit.
+
+After the change, check:
+
+```sh
+kubectl -n kube-system rollout status deploy/cilium-operator
+kubectl -n gateway-system get ciliumenvoyconfig -o yaml | grep proxy_protocol
+kubectl -n gateway-system get events --field-selector involvedObject.kind=Service
+curl -sSI https://development.veloti.me/
+```
+
+The load balancer's members must also be up in the UpCloud console. Its health check asks each node's
+`healthCheckNodePort`, a different port from the traffic, which should not get the header. If the members go down while
+the gateway is otherwise fine, the header reaches the health check after all: revert.
+
+Pods that call a public host such as `auth.development.veloti.me` still work, because the Service's status holds the
+load balancer's hostname, not an address, so Cilium does not shortcut them past the load balancer. Calling the gateway
+Service directly inside the cluster no longer works; nothing does.
+
 #### Production overlay
 
 `clusters/production` mirrors `clusters/development` file by file (VeloTimer
