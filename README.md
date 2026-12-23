@@ -849,8 +849,11 @@ from reading the source and **have not been run on a cluster**, so rehearse them
    ```sh
    flux suspend kustomization gateway cilium
    kubectl -n kube-system scale deploy/cilium-operator --replicas=0
-   kubectl -n kube-system rollout status deploy/cilium-operator
+   kubectl -n kube-system wait --for=delete pod -l name=cilium-operator --timeout=2m
+   kubectl -n kube-system get pod -l name=cilium-operator
    ```
+
+   Go on only when the last command finds no pods: an operator that is still shutting down can undo step 2.
 
 2. Let the gateway accept connections with and without the header. Use `add` to switch on and `replace` to switch off,
    where the strict filter is already first. Every node must then list the setting; do not go on otherwise.
