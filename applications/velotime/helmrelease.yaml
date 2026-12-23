@@ -73,3 +73,4 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443

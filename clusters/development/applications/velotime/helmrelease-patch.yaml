@@ -33,6 +33,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - api.development.veloti.me
         rules:
@@ -60,6 +61,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - api.development.veloti.me
     # Third-party apps (live lap times) reach the Statistics API on its own hostname. It must not share the WebUI
@@ -84,6 +86,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - api.development.veloti.me
     # MCP server for AI assistants on its own host (VeloTimer docs/mcp-server-plan.md, phase 1: personal access tokens
@@ -98,6 +101,7 @@ spec:
         parentRefs:
           - name: gateway
             namespace: gateway-system
+            sectionName: port-443
         hostnames:
           - mcp.development.veloti.me
       # Sign-in through Keycloak (phase 2): tokens for this URL (client scope velotime-mcp), swapped for API tokens by

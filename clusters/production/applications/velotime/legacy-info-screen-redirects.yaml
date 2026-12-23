@@ -3,7 +3,8 @@
 # each rule lists the spellings screens are known to use. 302, not 301: screens and browsers cache a permanent
 # redirect, and the display slugs may still change.
 # v1 screens ask for veloti.me; production.veloti.me matches the WebUI route. The veloti.me apex record belongs to
-# Terraform (gateway_floating_ip) and external-dns skips it.
+# Terraform (gateway_floating_ip) and external-dns skips it. Plain HTTP reaches this route through the gateway's
+# https-redirect.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -13,6 +14,7 @@ spec:
   parentRefs:
     - name: gateway
       namespace: gateway-system
+      sectionName: port-443
   hostnames:
     - veloti.me
     - production.veloti.me

@@ -1,0 +1,20 @@
+# Plain HTTP goes to the same URL over HTTPS. The route names no host, so it answers every request on port-80 that no
+# more specific route there takes: cert-manager's HTTP-01 challenge routes (exact host and path) and www-redirect.
+# Application routes must therefore attach to port-443 only (sectionName); on port-80 their host would win over this
+# route. Without a hostname external-dns publishes nothing from it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: gateway-system
+spec:
+  parentRefs:
+    - name: gateway
+      namespace: gateway-system
+      sectionName: port-80
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

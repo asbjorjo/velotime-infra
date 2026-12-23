@@ -1083,6 +1083,51 @@ class FluxLayoutTests(unittest.TestCase):
                                              properties["health_check_rise"]))
                 self.assertEqual((10, 3600), (properties["timeout_server"], properties["timeout_tunnel"]))
 
+    def test_plain_http_is_redirected_and_application_routes_attach_to_https_only(self):
+        route = next(
+            r for r in self.workloads["gateway"]
+            if r["kind"] == "HTTPRoute" and r["metadata"]["name"] == "https-redirect"
+        )
+        self.assertNotIn("hostnames", route["spec"])
+        self.assertEqual(
+            route["spec"]["parentRefs"],
+            [{"name": "gateway", "namespace": "gateway-system", "sectionName": "port-80"}],
+        )
+        self.assertEqual(route["spec"]["rules"], [{"filters": [
+            {"type": "RequestRedirect", "requestRedirect": {"scheme": "https", "statusCode": 301}},
+        ]}])
+        gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
+        self.assertEqual(
+            {"port-80": "HTTP", "port-443": "HTTPS"},
+            {listener["name"]: listener["protocol"] for listener in gateway["spec"]["listeners"]},
+        )
+
+        # A route with a hostname on port-80 would win over the redirect and serve plain HTTP.
+        parent_refs = {}
+        for component, resources in self.workloads.items():
+            for resource in resources:
+                name = resource["metadata"]["name"]
+                if resource["kind"] == "HTTPRoute" and name not in ("https-redirect", "www-redirect"):
+                    parent_refs[name] = resource["spec"]["parentRefs"]
+                elif component == "velotime" and resource["kind"] == "HelmRelease":
+                    for chart, values in resource["spec"]["values"].items():
+                        if isinstance(values, dict) and "parentRefs" in values.get("httpRoute", {}):
+                            parent_refs[chart] = values["httpRoute"]["parentRefs"]
+        self.assertLessEqual({"keycloak", "webui", "mcp", "module-timing-api", "module-statistics-api"}, set(parent_refs))
+        for name, refs in parent_refs.items():
+            with self.subTest(route=name):
+                self.assertEqual(
+                    refs, [{"name": "gateway", "namespace": "gateway-system", "sectionName": "port-443"}],
+                )
+
+        # HTTP-01 challenges still arrive on port-80.
+        issuer = next(r for r in self.workloads["cert-manager-issuer"] if r["kind"] == "ClusterIssuer")
+        solvers = [s["http01"] for s in issuer["spec"]["acme"]["solvers"] if "http01" in s]
+        self.assertTrue(solvers)
+        for solver in solvers:
+            for ref in solver["gatewayHTTPRoute"]["parentRefs"]:
+                self.assertEqual(ref.get("sectionName", "port-80"), "port-80")
+
     def test_gateway_checks_current_accepted_and_programmed_conditions(self):
         checks = self.components["gateway"][1]["spec"]["healthCheckExprs"]
         gateway_check = next(check for check in checks if check["kind"] == "Gateway")
@@ -1768,7 +1813,8 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
         # v1 screens ask for veloti.me, served here since the cut-over.
         self.assertEqual(route["spec"]["hostnames"], ["veloti.me", self.WEBUI_HOST])
         self.assertEqual(
-            route["spec"]["parentRefs"], [{"name": "gateway", "namespace": "gateway-system"}],
+            route["spec"]["parentRefs"],
+            [{"name": "gateway", "namespace": "gateway-system", "sectionName": "port-443"}],
         )
         targets = {}
         for rule in route["spec"]["rules"]:
