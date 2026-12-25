@@ -743,6 +743,7 @@ still runs hourly to correct drift. Two things follow:
   Ready, then merge the upgrade.
 - **New files need an artifact.** A component must build from the files of its own layer. A new standalone
   Kustomization needs its own entry in the generator. The layout tests check both.
+
 **Component `dependsOn` references stay within a layer.** Layer
 Kustomizations establish the inter-layer dependencies; each standalone telemetry
 Kustomization depends on the services layer and has no dependants of its own. The
@@ -781,8 +782,9 @@ Keep `flux-kustomization.yaml` out of both its own component build and its own
 layer build to avoid self-reconciliation. Import shared **directories**, so normal
 Kustomize load restrictions remain enabled.
 
-To opt another cluster in later, add its three layer definitions/aggregators and
-root, then provide its component overlays and patch the corresponding Flux paths.
+To opt another cluster in later, add its three layer definitions/aggregators,
+root, and `flux-system/artifact-generator.yaml` (the shared component definitions
+read its artifacts), then provide its component overlays and patch the corresponding Flux paths.
 Do not copy development domains, vault/DNS settings, source revision, replica
 settings, or captured Cilium values into that cluster. Several shared bases
 deliberately omit required environment fields and are not directly deployable
@@ -924,6 +926,7 @@ so the health check in step 4 works with the header on. Switching off has not be
 
    ```sh
    flux reconcile source git flux-system
+   flux reconcile artifact generator flux-system  # rebuilds the infrastructure artifact; needs Flux CLI 2.7+
    flux resume kustomization cilium
    kubectl -n kube-system get configmap cilium-config -o jsonpath='{.data.enable-gateway-api-proxy-protocol}'
    kubectl -n kube-system get deploy/cilium-operator
