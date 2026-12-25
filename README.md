@@ -813,9 +813,9 @@ plain HTTP to other paths on that host can answer 404 instead of the redirect.
 #### Client addresses at the gateway
 
 The load balancer passes TCP connections on, so by itself it hides who is calling: the gateway sees the load
-balancer's address for every visitor. In development the load balancer therefore starts each connection with a PROXY
+balancer's address for every visitor. The load balancer therefore starts each connection with a PROXY
 protocol v2 header that holds the visitor's address, and the gateway puts that address last in `X-Forwarded-For`,
-where the VeloTime APIs read it for their limits per address. Production does not do this yet.
+where the VeloTime APIs read it for their limits per address.
 
 Two settings make this work, and each cluster has both or neither (the layout tests check it):
 
@@ -826,14 +826,20 @@ Two settings make this work, and each cluster has both or neither (the layout te
 VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` belongs in the same change: without visitors'
 own addresses, everyone would share that one limit.
 
+From VeloTime 2.16.0 a facility can also limit its info screens to its own network addresses (Admin → Info screens →
+Who can open). That needs the header too: before switching it off, give screens that are limited to addresses only a
+secret link, or lift their limit, or they are all shut out. For the same reason, switch a cluster on before a facility
+there uses address limits.
+
 **Merging alone takes every site behind the gateway down for a while**, when switching on and when reverting. Cilium's
 gateway accepts either only connections with the header or only connections without it, and Flux changes the two sides
 one after the other: `cilium` first, and `gateway` only once `cilium`, `cert-manager` and `cert-manager-issuer` are
 Ready at the new commit, checking every 30 seconds. That is up to about 90 seconds plus the time UpCloud needs, and if
 one of them does not become Ready, the sites stay down until the load balancer is changed by hand (step 3 below).
 
-The steps below should avoid that by letting the gateway accept both kinds of connection during the switch. They come
-from reading the source and **have not been run on a cluster**, so rehearse them in development before production.
+The steps below avoid that by letting the gateway accept both kinds of connection during the switch. Development was
+switched on with them on 2026-12-25, with no change to any command: the sites and the load balancer's members stayed up,
+so the health check in step 4 works with the header on. Switching off has not been tried on a cluster.
 
 0. Before the first switch, check that the Service's status shows a `hostname` and no `ip`. With an `ip`, Cilium would
    send calls from pods to a public host such as `auth.development.veloti.me` straight to the gateway, without the
@@ -892,11 +898,12 @@ from reading the source and **have not been run on a cluster**, so rehearse them
 
 4. Check that the load balancer has the change and its members are up in the UpCloud console, and that the sites
    answer. The health check asks each node's `healthCheckNodePort`, a different port from the traffic, which should
-   not get the header. If the members go down, undo step 3.
+   not get the header. If the members go down, undo step 3. In production, Grafana shows the members too
+   (`upcloud_lb_member_status`, `upcloud_lb_member_check_status`).
 
    ```sh
    kubectl -n gateway-system get events --field-selector involvedObject.name=cilium-gateway-gateway
-   curl -sSI https://development.veloti.me/
+   curl -sSI https://development.veloti.me/  # production: https://veloti.me/
    ```
 
 5. Merge the change (or the revert), and let Flux upgrade Cilium first. The operator must not start before the new
@@ -923,10 +930,11 @@ from reading the source and **have not been run on a cluster**, so rehearse them
    To give up before merging, undo step 3, check the sites, resume both Kustomizations and scale the operator back up.
    It then removes the filter.
 
-6. After switching on, and with a VeloTime chart that has the limit, check that the gateway really sees visitors' own
-   addresses: open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me` from one
-   network, where the last gets 429, and then one from another network, such as a phone, which gets 200. Production
-   runs two API replicas that count separately, so it takes up to 101 there.
+6. After switching on, check that the gateway really sees visitors' own addresses. From VeloTime 2.16.0, Admin →
+   Info screens → Who can open shows the address you come from, which must be your own public one. To check the stream
+   limit itself, open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me`
+   (production: `api.veloti.me`) from one network, where the last gets 429, and then one from another network, such as
+   a phone, which gets 200. Production runs two API replicas that count separately, so it takes up to 101 there.
 
 Calling the gateway Service directly inside the cluster does not work while this is on; nothing does.
 
