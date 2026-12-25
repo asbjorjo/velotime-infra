@@ -837,8 +837,9 @@ one after the other: `cilium` first, and `gateway` only once `cilium`, `cert-man
 Ready at the new commit, checking every 30 seconds. That is up to about 90 seconds plus the time UpCloud needs, and if
 one of them does not become Ready, the sites stay down until the load balancer is changed by hand (step 3 below).
 
-The steps below should avoid that by letting the gateway accept both kinds of connection during the switch. They come
-from reading the source and **have not been run on a cluster**, so rehearse them in development before production.
+The steps below avoid that by letting the gateway accept both kinds of connection during the switch. Development was
+switched on with them on 2026-12-25, with no change to any command: the sites and the load balancer's members stayed up,
+so the health check in step 4 works with the header on. Switching off has not been tried on a cluster.
 
 0. Before the first switch, check that the Service's status shows a `hostname` and no `ip`. With an `ip`, Cilium would
    send calls from pods to a public host such as `auth.development.veloti.me` straight to the gateway, without the
