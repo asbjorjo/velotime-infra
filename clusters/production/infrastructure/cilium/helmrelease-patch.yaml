@@ -16,3 +16,12 @@ spec:
     k8sServicePort: 6443
     kubeProxyReplacement: true
     upgradeCompatibility: "1.8"
+    # Only cilium-operator reads the gatewayAPI settings, and only when it starts. Restart it when they change, so
+    # enableProxyProtocol below takes effect in the same rollout.
+    operator:
+      rollOutPods: true
+    # The gateway takes the visitor's address from the PROXY protocol header the load balancer adds
+    # (outbound_proxy_protocol in ../gateway/patch-upcloud-annotations.yaml). It then refuses connections without
+    # that header. Never merge a change of this alone: follow README, Client addresses at the gateway.
+    gatewayAPI:
+      enableProxyProtocol: true

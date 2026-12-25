@@ -111,6 +111,11 @@ spec:
     # host: the BFF serves /api/statistics there. The Swagger UI stays a development aid.
     module-statistics-api:
       replicaCount: 2
+      # Public live streams (a facility's riders on track) one address may hold open on each replica. The gateway sees
+      # visitors' own addresses (README, Client addresses at the gateway). Works from VeloTime 2.16.0; older charts
+      # ignore it.
+      live:
+        maxFacilityStreamsPerAddress: 50
       # Raised from 320Mi/768Mi on 2026-12-09, above the other busier APIs.
       resources:
         requests:

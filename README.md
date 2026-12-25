@@ -813,9 +813,9 @@ plain HTTP to other paths on that host can answer 404 instead of the redirect.
 #### Client addresses at the gateway
 
 The load balancer passes TCP connections on, so by itself it hides who is calling: the gateway sees the load
-balancer's address for every visitor. In development the load balancer therefore starts each connection with a PROXY
+balancer's address for every visitor. The load balancer therefore starts each connection with a PROXY
 protocol v2 header that holds the visitor's address, and the gateway puts that address last in `X-Forwarded-For`,
-where the VeloTime APIs read it for their limits per address. Production does not do this yet.
+where the VeloTime APIs read it for their limits per address.
 
 Two settings make this work, and each cluster has both or neither (the layout tests check it):
 
@@ -896,7 +896,7 @@ from reading the source and **have not been run on a cluster**, so rehearse them
 
    ```sh
    kubectl -n gateway-system get events --field-selector involvedObject.name=cilium-gateway-gateway
-   curl -sSI https://development.veloti.me/
+   curl -sSI https://development.veloti.me/  # production: https://veloti.me/
    ```
 
 5. Merge the change (or the revert), and let Flux upgrade Cilium first. The operator must not start before the new
@@ -924,7 +924,7 @@ from reading the source and **have not been run on a cluster**, so rehearse them
    It then removes the filter.
 
 6. After switching on, and with a VeloTime chart that has the limit, check that the gateway really sees visitors' own
-   addresses: open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me` from one
+   addresses: open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me` (production: `api.veloti.me`) from one
    network, where the last gets 429, and then one from another network, such as a phone, which gets 200. Production
    runs two API replicas that count separately, so it takes up to 101 there.
 
