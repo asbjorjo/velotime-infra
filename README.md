@@ -593,7 +593,7 @@ Workload Identity does not work. Instead:
    ExternalSecret adds as `AzureIdentity__ClientId` / `AzureIdentity__TenantId`.
 
 Roles follow what each host does: processors that only consume and publish get Data Receiver/Sender, APIs Data
-Sender, and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
+Sender (the Timing API also Data Receiver, for Admin → Undelivered messages), and the Timing processor (agent subscription reconciler) and topology job Data Owner, since a host's identity
 also stands in for its `MessageBusManagement` connection. The Timing API keeps the `agent-token-*` SAS rules it signs
 agent tokens with. Development's Secrets no longer carry `ConnectionStrings__MessageBus` or
 `ConnectionStrings__MessageBusManagement` (`clusters/development/applications/velotime-secrets/messagebus-sas/`).
