@@ -810,6 +810,126 @@ It names no host, and a route that does name one wins over it, so every applicat
 `https://veloti.me`, and the temporary routes cert-manager creates for HTTP-01 challenges. While a challenge is open,
 plain HTTP to other paths on that host can answer 404 instead of the redirect.
 
+#### Client addresses at the gateway
+
+The load balancer passes TCP connections on, so by itself it hides who is calling: the gateway sees the load
+balancer's address for every visitor. In development the load balancer therefore starts each connection with a PROXY
+protocol v2 header that holds the visitor's address, and the gateway puts that address last in `X-Forwarded-For`,
+where the VeloTime APIs read it for their limits per address. Production does not do this yet.
+
+Two settings make this work, and each cluster has both or neither (the layout tests check it):
+
+- `outbound_proxy_protocol: v2` on both backends in `clusters/<environment>/infrastructure/gateway/patch-upcloud-annotations.yaml`
+- `gatewayAPI.enableProxyProtocol: true` in `clusters/<environment>/infrastructure/cilium/helmrelease-patch.yaml`,
+  with `operator.rollOutPods: true` so that cilium-operator restarts and reads it
+
+VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` belongs in the same change: without visitors'
+own addresses, everyone would share that one limit.
+
+**Merging alone takes every site behind the gateway down for a while**, when switching on and when reverting. Cilium's
+gateway accepts either only connections with the header or only connections without it, and Flux changes the two sides
+one after the other: `cilium` first, and `gateway` only once `cilium`, `cert-manager` and `cert-manager-issuer` are
+Ready at the new commit, checking every 30 seconds. That is up to about 90 seconds plus the time UpCloud needs, and if
+one of them does not become Ready, the sites stay down until the load balancer is changed by hand (step 3 below).
+
+The steps below should avoid that by letting the gateway accept both kinds of connection during the switch. They come
+from reading the source and **have not been run on a cluster**, so rehearse them in development before production.
+
+0. Before the first switch, check that the Service's status shows a `hostname` and no `ip`. With an `ip`, Cilium would
+   send calls from pods to a public host such as `auth.development.veloti.me` straight to the gateway, without the
+   header, and sign-in would fail.
+
+   ```sh
+   kubectl -n gateway-system get svc cilium-gateway-gateway -o jsonpath='{.status.loadBalancer}'
+   ```
+
+1. Stop Flux and cilium-operator from changing the gateway. Traffic keeps flowing, but until step 5 new nodes get no
+   pod addresses and route changes have no effect.
+
+   ```sh
+   flux suspend kustomization gateway cilium
+   kubectl -n kube-system scale deploy/cilium-operator --replicas=0
+   kubectl -n kube-system wait --for=delete pod -l name=cilium-operator --timeout=2m
+   kubectl -n kube-system get pod -l name=cilium-operator
+   ```
+
+   Go on only when the last command finds no pods: an operator that is still shutting down can undo step 2.
+
+2. Let the gateway accept connections with and without the header. Use `add` to switch on and `replace` to switch off,
+   where the strict filter is already first. Every node must then list the setting; do not go on otherwise.
+
+   ```sh
+   op=add
+   kubectl -n gateway-system patch ciliumenvoyconfig cilium-gateway-gateway --type=json -p '[
+     {"op": "test", "path": "/spec/resources/0/@type", "value": "type.googleapis.com/envoy.config.listener.v3.Listener"},
+     {"op": "'$op'", "path": "/spec/resources/0/listenerFilters/0", "value": {
+       "name": "envoy.filters.listener.proxy_protocol",
+       "typedConfig": {
+         "@type": "type.googleapis.com/envoy.extensions.filters.listener.proxy_protocol.v3.ProxyProtocol",
+         "allow_requests_without_proxy_protocol": true}}}]'
+   for pod in $(kubectl -n kube-system get pod -l k8s-app=cilium -o name); do
+     echo "$pod $(kubectl -n kube-system exec "$pod" -c cilium-agent -- \
+       cilium-dbg envoy admin config listeners | grep -c allow_requests_without_proxy_protocol)"
+   done
+   ```
+
+   A client that reaches a node port directly could now claim any address, so do not leave it like this.
+
+3. Change the load balancer, through both the Gateway and its Service: the operator is stopped, so it does not copy the
+   annotation, and once it starts it copies the Gateway's. To switch off, use
+   `del(.backends[].properties.outbound_proxy_protocol)` as the `change`.
+
+   ```sh
+   change='.backends[].properties.outbound_proxy_protocol = "v2"'
+   key=service.beta.kubernetes.io/upcloud-load-balancer-config
+   config=$(kubectl -n gateway-system get gateway gateway -o json \
+     | jq -r --arg key "$key" '.spec.infrastructure.annotations[$key]' | jq -c "$change")
+   echo "$config"
+   kubectl -n gateway-system patch gateway gateway --type=merge -p "$(jq -n --arg key "$key" --arg config "$config" \
+     '{spec: {infrastructure: {annotations: {($key): $config}}}}')"
+   kubectl -n gateway-system annotate svc cilium-gateway-gateway --overwrite "$key=$config"
+   ```
+
+4. Check that the load balancer has the change and its members are up in the UpCloud console, and that the sites
+   answer. The health check asks each node's `healthCheckNodePort`, a different port from the traffic, which should
+   not get the header. If the members go down, undo step 3.
+
+   ```sh
+   kubectl -n gateway-system get events --field-selector involvedObject.name=cilium-gateway-gateway
+   curl -sSI https://development.veloti.me/
+   ```
+
+5. Merge the change (or the revert), and let Flux upgrade Cilium first. The operator must not start before the new
+   setting is in place: with the old one it writes the old filter back, which cuts off every connection.
+
+   ```sh
+   flux reconcile source git flux-system
+   flux resume kustomization cilium
+   kubectl -n kube-system get configmap cilium-config -o jsonpath='{.data.enable-gateway-api-proxy-protocol}'
+   kubectl -n kube-system get deploy/cilium-operator
+   ```
+
+   Once the setting reads `true` (`false` after switching off), the operator should run again. If it stays at 0
+   replicas, scale it to 1 in development or 2 in production. Then:
+
+   ```sh
+   kubectl -n kube-system rollout status deploy/cilium-operator
+   kubectl -n gateway-system get ciliumenvoyconfig cilium-gateway-gateway -o yaml | grep -A3 proxy_protocol
+   flux resume kustomization gateway
+   ```
+
+   The filter must be there without `allow_requests_without_proxy_protocol`, or gone after switching off.
+
+   To give up before merging, undo step 3, check the sites, resume both Kustomizations and scale the operator back up.
+   It then removes the filter.
+
+6. After switching on, and with a VeloTime chart that has the limit, check that the gateway really sees visitors' own
+   addresses: open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me` from one
+   network, where the last gets 429, and then one from another network, such as a phone, which gets 200. Production
+   runs two API replicas that count separately, so it takes up to 101 there.
+
+Calling the gateway Service directly inside the cluster does not work while this is on; nothing does.
+
 #### Production overlay
 
 `clusters/production` mirrors `clusters/development` file by file (VeloTimer

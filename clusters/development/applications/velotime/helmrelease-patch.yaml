@@ -71,6 +71,11 @@ spec:
         requests:
           cpu: 5m
       replicaCount: 1
+      # Public live streams (a facility's riders on track) one address may hold open. The gateway sees visitors' own
+      # addresses here (README, Client addresses at the gateway). Needs a VeloTime chart with
+      # live.maxFacilityStreamsPerAddress; older charts ignore it.
+      live:
+        maxFacilityStreamsPerAddress: 50
       # Riding session change events (device recording uploads and deletes) through the Keycloak-brokered managed
       # identity (Data Sender). Client and tenant IDs come from the Secret (velotime-secrets patch). Needs a VeloTime
       # chart whose module-statistics-api renders the azureIdentity ServiceAccount.

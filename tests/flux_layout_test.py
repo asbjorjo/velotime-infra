@@ -1083,6 +1083,28 @@ class FluxLayoutTests(unittest.TestCase):
                                              properties["health_check_rise"]))
                 self.assertEqual((10, 3600), (properties["timeout_server"], properties["timeout_tunnel"]))
 
+    def test_load_balancer_and_gateway_agree_on_proxy_protocol(self):
+        # The gateway accepts either only connections with a PROXY header or only connections without one, so a
+        # mismatch takes every site down. The per-address stream limit needs visitors' own addresses.
+        cilium = next(r for r in self.workloads["cilium"] if r["kind"] == "HelmRelease")["spec"]["values"]
+        expected = cilium["gatewayAPI"].get("enableProxyProtocol", False)
+        gateway = next(r for r in self.workloads["gateway"] if r["kind"] == "Gateway")
+        config = json.loads(
+            gateway["spec"]["infrastructure"]["annotations"]["service.beta.kubernetes.io/upcloud-load-balancer-config"]
+        )
+        for backend in config["backends"]:
+            with self.subTest(backend=backend["name"]):
+                self.assertEqual("v2" if expected else None, backend["properties"].get("outbound_proxy_protocol"))
+        # cilium-operator reads the setting only when it starts.
+        if expected:
+            self.assertTrue(cilium["operator"]["rollOutPods"])
+        velotime = next(
+            r for r in self.workloads["velotime"]
+            if r["kind"] == "HelmRelease" and r["metadata"]["name"] == "velotime"
+        )
+        live = velotime["spec"]["values"]["module-statistics-api"].get("live", {})
+        self.assertEqual(expected, "maxFacilityStreamsPerAddress" in live)
+
     def test_plain_http_is_redirected_and_application_routes_attach_to_https_only(self):
         route = next(
             r for r in self.workloads["gateway"]
