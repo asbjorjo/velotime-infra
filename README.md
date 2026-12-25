@@ -823,8 +823,8 @@ Two settings make this work, and each cluster has both or neither (the layout te
 - `gatewayAPI.enableProxyProtocol: true` in `clusters/<environment>/infrastructure/cilium/helmrelease-patch.yaml`,
   with `operator.rollOutPods: true` so that cilium-operator restarts and reads it
 
-VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` belongs in the same change: without visitors'
-own addresses, everyone would share that one limit.
+VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` and `webui.live.maxStreamsPerAddress` belong in the
+same change: without visitors' own addresses, everyone would share those limits.
 
 From VeloTime 2.16.0 a facility can also limit its info screens to its own network addresses (Admin → Info screens →
 Who can open). That needs the header too: before switching it off, give screens that are limited to addresses only a

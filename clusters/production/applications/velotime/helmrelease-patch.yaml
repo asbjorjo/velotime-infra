@@ -281,6 +281,11 @@ spec:
       # The MCP server's address under Account → Security "Connected assistants" (VeloTimer docs/mcp-server-plan.md,
       # phase 4). Older charts ignore it.
       mcpUrl: https://mcp.veloti.me/
+      # Live track map streams one address may hold open on each replica. The gateway sees visitors' own addresses
+      # (README, Client addresses at the gateway). Needs a VeloTime chart with webui live.maxStreamsPerAddress; older
+      # charts ignore it.
+      live:
+        maxStreamsPerAddress: 100
       # veloti.me is accepted ahead of the v1 cut-over, which moves its Terraform-owned apex A record
       # (gateway_floating_ip; production external-dns skips it). production.veloti.me keeps working.
       httpRoute:
