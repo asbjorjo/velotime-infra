@@ -20,8 +20,8 @@ spec:
           condition.type == 'Programmed' && condition.status == 'True' &&
           has(condition.observedGeneration) && condition.observedGeneration == metadata.generation)
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: infrastructure
   dependsOn:
     - name: gateway-api-crds
     - name: cert-manager-issuer

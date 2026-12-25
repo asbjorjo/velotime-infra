@@ -1,0 +1,79 @@
+# Splits this repository into one artifact per layer. An artifact's revision is a digest of its files, so a commit
+# reconciles only the layers whose files it changes. The velotime component has its own artifact: moving the chart tag
+# reconciles that one Kustomization and none of the layers.
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  sources:
+    - alias: repo
+      kind: GitRepository
+      name: flux-system
+  artifacts:
+    - name: infrastructure
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/infrastructure/**"
+          to: "@artifact/infrastructure/"
+        - from: "@repo/clusters/production/infrastructure/**"
+          to: "@artifact/clusters/production/infrastructure/"
+    - name: services
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/services/**"
+          to: "@artifact/services/"
+        - from: "@repo/clusters/production/services/**"
+          to: "@artifact/clusters/production/services/"
+    # The layer defines the velotime Kustomization but does not hold what it deploys.
+    - name: applications
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/applications/**"
+          to: "@artifact/applications/"
+          exclude:
+            - velotime/**
+        - from: "@repo/applications/velotime/flux-kustomization.yaml"
+          to: "@artifact/applications/velotime/flux-kustomization.yaml"
+        - from: "@repo/clusters/production/applications/**"
+          to: "@artifact/clusters/production/applications/"
+          exclude:
+            - velotime/**
+    - name: velotime
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/applications/velotime/**"
+          to: "@artifact/applications/velotime/"
+          exclude:
+            - flux-kustomization.yaml
+        - from: "@repo/clusters/production/applications/velotime/**"
+          to: "@artifact/clusters/production/applications/velotime/"
+    - name: database-opentelemetry-collector
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/clusters/production/database-opentelemetry-collector/**"
+          to: "@artifact/clusters/production/database-opentelemetry-collector/"
+          exclude:
+            - flux-kustomization.yaml
+    - name: node-telemetry-collector
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/clusters/production/node-telemetry-collector/**"
+          to: "@artifact/clusters/production/node-telemetry-collector/"
+          exclude:
+            - flux-kustomization.yaml
+    - name: cluster-telemetry-collector
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/clusters/production/cluster-telemetry-collector/**"
+          to: "@artifact/clusters/production/cluster-telemetry-collector/"
+          exclude:
+            - flux-kustomization.yaml
+    - name: replay-nodes
+      originRevision: "@repo"
+      copy:
+        - from: "@repo/clusters/production/replay-nodes/**"
+          to: "@artifact/clusters/production/replay-nodes/"
+          exclude:
+            - flux-kustomization.yaml

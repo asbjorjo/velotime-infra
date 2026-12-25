@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -68,7 +69,7 @@ class FluxLayoutTests(unittest.TestCase):
         cls.workloads = {
             name: build(ROOT / resource["spec"]["path"])
             for name, (_, resource) in cls.components.items()
-            if resource["spec"]["sourceRef"]["name"] == "flux-system"
+            if resource["spec"]["sourceRef"]["kind"] == "ExternalArtifact"
         }
         cls.collector_resources = {
             name: build(ROOT / cls.gates[name]["spec"]["path"])
@@ -85,10 +86,69 @@ class FluxLayoutTests(unittest.TestCase):
     def test_root_manages_instance_layer_gates_and_standalone_collectors(self):
         standalone = {*self.STANDALONE_COLLECTORS, *self.STANDALONE_ROOTS}
         self.assertEqual(set(self.gates), {*LAYERS, *standalone})
-        self.assertEqual(len(self.root), 1 + len(LAYERS) + len(standalone))
+        self.assertEqual(len(self.root), 2 + len(LAYERS) + len(standalone))
         self.assertEqual(
             [resource["kind"] for resource in self.root].count("FluxInstance"), 1,
         )
+        self.assertEqual(
+            [resource["kind"] for resource in self.root].count("ArtifactGenerator"), 1,
+        )
+        instance = next(resource for resource in self.root if resource["kind"] == "FluxInstance")
+        self.assertIn("source-watcher", instance["spec"]["components"])
+
+    def extract_artifacts(self, directory):
+        """Copies the files the way source-watcher does, for the subset of copy operations the generator uses."""
+        generator = next(resource for resource in self.root if resource["kind"] == "ArtifactGenerator")
+        self.assertEqual(generator["spec"]["sources"], [
+            {"alias": "repo", "kind": "GitRepository", "name": "flux-system"},
+        ])
+        artifacts = {}
+        for artifact in generator["spec"]["artifacts"]:
+            target = Path(directory) / artifact["name"]
+            artifacts[artifact["name"]] = target
+            for operation in artifact["copy"]:
+                source = operation["from"].removeprefix("@repo/")
+                destination = target / operation["to"].removeprefix("@artifact/")
+                if not source.endswith("/**"):
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(ROOT / source, destination)
+                    continue
+                base = ROOT / source.removesuffix("/**")
+                self.assertTrue(base.is_dir(), base)
+                for path in base.rglob("*"):
+                    relative = path.relative_to(base).as_posix()
+                    excluded = any(
+                        relative.startswith(pattern.removesuffix("**")) if pattern.endswith("/**") else path.name == pattern
+                        for pattern in operation.get("exclude", [])
+                    )
+                    if path.is_file() and not excluded:
+                        (destination / relative).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy(path, destination / relative)
+        return artifacts
+
+    def test_every_kustomization_builds_from_its_own_artifact(self):
+        kustomizations = [*self.gates.values(), *(resource for _, resource in self.components.values())]
+        used = set()
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = self.extract_artifacts(directory)
+            for resource in kustomizations:
+                spec = resource["spec"]
+                if spec["sourceRef"]["kind"] != "ExternalArtifact":
+                    continue
+                with self.subTest(kustomization=resource["metadata"]["name"]):
+                    name = spec["sourceRef"]["name"]
+                    used.add(name)
+                    self.assertEqual(build(artifacts[name] / spec["path"]), build(ROOT / spec["path"]))
+        self.assertEqual(used, set(artifacts))
+
+    def test_a_chart_upgrade_changes_only_the_velotime_artifact(self):
+        files = ("applications/velotime/ocirepository.yaml", "applications/velotime/helmrelease.yaml",
+                 f"{self.CLUSTER}/applications/velotime/helmrelease-patch.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = self.extract_artifacts(directory)
+            for file in files:
+                with self.subTest(file=file):
+                    self.assertEqual({"velotime"}, {name for name, path in artifacts.items() if (path / file).exists()})
 
     def test_layer_dependency_chain(self):
         for layer, expected in zip(LAYERS, ([], ["infrastructure"], ["services"])):
@@ -100,7 +160,7 @@ class FluxLayoutTests(unittest.TestCase):
                 )
                 self.assertTrue(spec["wait"])
                 self.assertTrue(spec["prune"])
-                self.assertEqual(spec["sourceRef"]["name"], "flux-system")
+                self.assertEqual(spec["sourceRef"], {"kind": "ExternalArtifact", "name": layer})
 
     def test_layer_health_rejects_missing_stale_or_unready_children(self):
         cases = [
@@ -166,7 +226,7 @@ class FluxLayoutTests(unittest.TestCase):
                 for dependency in spec.get("dependsOn", []):
                     self.assertIn(dependency["name"], self.components)
                     self.assertEqual(self.components[dependency["name"]][0], layer)
-                if spec["sourceRef"]["name"] == "flux-system":
+                if spec["sourceRef"]["kind"] == "ExternalArtifact":
                     path = (ROOT / spec["path"]).resolve()
                     self.assertTrue(path.is_relative_to(ROOT))
                     self.assertTrue((path / "kustomization.yaml").is_file())
@@ -1196,7 +1256,9 @@ class FluxLayoutTests(unittest.TestCase):
                 if owner != layer:
                     continue
                 source = resource["spec"]["sourceRef"]
-                if source["name"] == "flux-system":
+                if source["kind"] == "ExternalArtifact":
+                    # The velotime component has its own artifact, so a chart upgrade reconciles nothing else.
+                    self.assertEqual(source["name"], "velotime" if name == "velotime" else layer)
                     continue
                 with self.subTest(component=name):
                     self.assertIn((
@@ -1250,7 +1312,7 @@ class StandaloneCollectorTests:
         spec = self.gates[name]["spec"]
         self.assertEqual(spec["dependsOn"], [{"name": "services"}])
         self.assertEqual(spec["path"], f"./{self.CLUSTER}/database-opentelemetry-collector")
-        self.assertEqual(spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"})
+        self.assertEqual(spec["sourceRef"], {"kind": "ExternalArtifact", "name": name})
         self.assertEqual(spec["healthChecks"], [
             {
                 "apiVersion": "apps/v1",
@@ -1290,7 +1352,7 @@ class StandaloneCollectorTests:
                     spec["path"], f"./{self.CLUSTER}/{name}",
                 )
                 self.assertEqual(
-                    spec["sourceRef"], {"kind": "GitRepository", "name": "flux-system"},
+                    spec["sourceRef"], {"kind": "ExternalArtifact", "name": name},
                 )
                 self.assertEqual(spec["healthChecks"], [{
                     "apiVersion": "apps/v1",

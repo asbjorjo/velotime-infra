@@ -715,7 +715,7 @@ Local components have their own `kustomization.yaml`, manifests, and reusable
 patches. Upstream components retain their upstream GitRepository paths.
 
 The [development root](clusters/development/kustomization.yaml) includes its
-FluxInstance and three layer Flux Kustomizations. The
+FluxInstance, ArtifactGenerator, and three layer Flux Kustomizations. The
 [production root](clusters/production/kustomization.yaml) adds standalone database,
 node-telemetry, and cluster-telemetry Kustomizations:
 
@@ -730,6 +730,19 @@ Each layer builds its matching directory under
 [`clusters/development/`](clusters/development/). That directory imports the shared
 layer and patches component paths to development overlays where necessary.
 Uncustomized components reconcile their shared base directly.
+
+An [ArtifactGenerator](clusters/production/flux-system/artifact-generator.yaml) splits this repository into one
+artifact per layer, one for the `velotime` component, and one per standalone Kustomization. An artifact changes only
+when its files do, so a commit reconciles only the parts it touches: moving the chart tag in
+`applications/velotime/ocirepository.yaml` reconciles the `velotime` Kustomization and no layer. Every Kustomization
+still runs hourly to correct drift. Two things follow:
+
+- **Order holds only within one artifact.** `dependsOn` waits for a dependency to reach the same commit only when both
+  use the same artifact; otherwise it only checks that the dependency is Ready. When an upgrade needs a change
+  elsewhere (a new Secret key, a Keycloak client, a new operator), merge that change first, wait for its layer to be
+  Ready, then merge the upgrade.
+- **New files need an artifact.** A component must build from the files of its own layer. A new standalone
+  Kustomization needs its own entry in the generator. The layout tests check both.
 **Component `dependsOn` references stay within a layer.** Layer
 Kustomizations establish the inter-layer dependencies; each standalone telemetry
 Kustomization depends on the services layer and has no dependants of its own. The
@@ -981,7 +994,8 @@ clusters, plus production-only checks. The differences:
   `OCIRepository` source `velotime-chart` (`ocirepository.yaml`) pinned to a stable release tag, and the HelmRelease
   uses `chartRef`. Production takes them as
   they are. The chart version is the release version and the chart names that release's images, so there is no
-  `global.image.tag` override. Promote a release with a PR that moves the tag. List the migrations and
+  `global.image.tag` override. Promote a release with a PR that moves the tag and nothing outside `applications/velotime`
+  (see [the artifact split](#shared-manifests-and-deployment-layers)). List the migrations and
   topology changes between the two releases in the PR and say whether it is a maintenance release. The chart
   packages must be public in GHCR (like the images), or the sources need a pull secret. Development overrides this
   in its overlay: a `velotime` GitRepository on VeloTimer's `develop` branch, HelmRelease patched back to

@@ -9,8 +9,8 @@ spec:
   prune: true
   wait: true
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: infrastructure
   # gatewayAPI.enabled needs the CRDs installed first, or cilium-operator/agent will error on the missing types.
   dependsOn:
     - name: gateway-api-crds

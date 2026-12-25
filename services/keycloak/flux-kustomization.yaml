@@ -16,8 +16,8 @@ spec:
         has(status.conditions) &&
         status.conditions.exists(condition, condition.type == 'Ready' && condition.status == 'True')
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: services
   dependsOn:
     - name: keycloak-db-grant
     - name: keycloak-bootstrap-secrets

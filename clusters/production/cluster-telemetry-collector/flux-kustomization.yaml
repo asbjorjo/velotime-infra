@@ -16,6 +16,6 @@ spec:
       name: cluster-telemetry-collector
       namespace: velotime-instrumentation
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: cluster-telemetry-collector
   timeout: 5m

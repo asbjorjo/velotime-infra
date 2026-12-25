@@ -19,8 +19,8 @@ spec:
         status.conditions.exists(condition, condition.type == 'Ready' && condition.status == 'True') &&
         !status.conditions.exists(condition, condition.type in ['Reconciling', 'Stalled'] && condition.status == 'True')
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: applications
   dependsOn:
     - name: services
   timeout: 30m

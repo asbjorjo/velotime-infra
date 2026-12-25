@@ -23,8 +23,8 @@ spec:
         has(status.conditions) &&
         status.conditions.exists(condition, condition.type == 'HasErrors' && condition.status == 'False')
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: applications
   dependsOn:
     - name: keycloak-realm
     - name: keycloak-admin-bootstrap

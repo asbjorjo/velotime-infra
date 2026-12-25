@@ -19,6 +19,6 @@ spec:
         has(status.conditions) &&
         status.conditions.exists(condition, condition.type == 'Done' && condition.status == 'True')
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: applications
   timeout: 10m

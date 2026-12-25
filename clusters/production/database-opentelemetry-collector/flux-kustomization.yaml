@@ -20,6 +20,6 @@ spec:
       name: upcloud-lb-exporter
       namespace: velotime-instrumentation
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: database-opentelemetry-collector
   timeout: 5m

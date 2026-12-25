@@ -10,8 +10,8 @@ spec:
   prune: true
   wait: true
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: velotime
   dependsOn:
     - name: keycloak-clients
     - name: velotime-secrets
