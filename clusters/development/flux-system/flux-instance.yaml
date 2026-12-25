@@ -9,6 +9,8 @@ spec:
     - kustomize-controller
     - helm-controller
     - notification-controller
+    # Builds one artifact per layer from this repository (ArtifactGenerator).
+    - source-watcher
   distribution:
     version: 2.x
     registry: ghcr.io/fluxcd
