@@ -826,6 +826,11 @@ Two settings make this work, and each cluster has both or neither (the layout te
 VeloTime's `module-statistics-api.live.maxFacilityStreamsPerAddress` belongs in the same change: without visitors'
 own addresses, everyone would share that one limit.
 
+From VeloTime 2.16.0 a facility can also limit its info screens to its own network addresses (Admin → Info screens →
+Who can open). That needs the header too: before switching it off, give screens that are limited to addresses only a
+secret link, or lift their limit, or they are all shut out. For the same reason, switch a cluster on before a facility
+there uses address limits.
+
 **Merging alone takes every site behind the gateway down for a while**, when switching on and when reverting. Cilium's
 gateway accepts either only connections with the header or only connections without it, and Flux changes the two sides
 one after the other: `cilium` first, and `gateway` only once `cilium`, `cert-manager` and `cert-manager-issuer` are
@@ -892,7 +897,8 @@ from reading the source and **have not been run on a cluster**, so rehearse them
 
 4. Check that the load balancer has the change and its members are up in the UpCloud console, and that the sites
    answer. The health check asks each node's `healthCheckNodePort`, a different port from the traffic, which should
-   not get the header. If the members go down, undo step 3.
+   not get the header. If the members go down, undo step 3. In production, Grafana shows the members too
+   (`upcloud_lb_member_status`, `upcloud_lb_member_check_status`).
 
    ```sh
    kubectl -n gateway-system get events --field-selector involvedObject.name=cilium-gateway-gateway
@@ -923,10 +929,11 @@ from reading the source and **have not been run on a cluster**, so rehearse them
    To give up before merging, undo step 3, check the sites, resume both Kustomizations and scale the operator back up.
    It then removes the filter.
 
-6. After switching on, and with a VeloTime chart that has the limit, check that the gateway really sees visitors' own
-   addresses: open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me` (production: `api.veloti.me`) from one
-   network, where the last gets 429, and then one from another network, such as a phone, which gets 200. Production
-   runs two API replicas that count separately, so it takes up to 101 there.
+6. After switching on, check that the gateway really sees visitors' own addresses. From VeloTime 2.16.0, Admin →
+   Info screens → Who can open shows the address you come from, which must be your own public one. To check the stream
+   limit itself, open 51 streams of `/api/statistics/public/facilities/<id>/live` on `api.development.veloti.me`
+   (production: `api.veloti.me`) from one network, where the last gets 429, and then one from another network, such as
+   a phone, which gets 200. Production runs two API replicas that count separately, so it takes up to 101 there.
 
 Calling the gateway Service directly inside the cluster does not work while this is on; nothing does.
 
