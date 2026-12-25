@@ -1102,8 +1102,9 @@ class FluxLayoutTests(unittest.TestCase):
             r for r in self.workloads["velotime"]
             if r["kind"] == "HelmRelease" and r["metadata"]["name"] == "velotime"
         )
-        live = velotime["spec"]["values"]["module-statistics-api"].get("live", {})
-        self.assertEqual(expected, "maxFacilityStreamsPerAddress" in live)
+        for chart, limit in (("module-statistics-api", "maxFacilityStreamsPerAddress"), ("webui", "maxStreamsPerAddress")):
+            with self.subTest(chart=chart):
+                self.assertEqual(expected, limit in velotime["spec"]["values"][chart].get("live", {}))
 
     def test_plain_http_is_redirected_and_application_routes_attach_to_https_only(self):
         route = next(
