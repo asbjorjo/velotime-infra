@@ -16,6 +16,7 @@ ROLES_PATH = f"/admin/realms/{REALM}/roles"
 CLIENT_ROLE_SCOPES = {
     "velotime.statistics.processor": ("statistics-processor",),
     "velotime.export.api": ("export-api",),
+    "velotime.challenges.api": ("challenges-api",),
     "velotime.webui.directory": ("velotime-user-directory",),
     # Sign-in clients: VeloTime reads only the platform administrator role from realm_access; the rest comes from
     # the Access module.
@@ -28,6 +29,7 @@ CLIENT_ROLE_SCOPES = {
 SERVICE_REALM_ROLES = {
     "statistics-processor": "Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)",
     "export-api": "Export API service account; maps to statistics.sessions.export and notifications.send (VeloTimer AccessRealmRoles)",
+    "challenges-api": "Challenges API service account; maps to statistics.scores.read (VeloTimer AccessRealmRoles)",
 }
 # Realm roles each operator-managed service client's service account holds (its KeycloakOIDCClient serviceAccountRoles).
 # The operator assigns them only while reconciling the CR: when the role did not exist yet, it records HasErrors and
@@ -35,6 +37,7 @@ SERVICE_REALM_ROLES = {
 SERVICE_ACCOUNT_ROLES = {
     "velotime.statistics.processor": ("statistics-processor",),
     "velotime.export.api": ("export-api",),
+    "velotime.challenges.api": ("challenges-api",),
     "velotime.webui.directory": ("velotime-user-directory",),
 }
 USERS_PATH = f"/admin/realms/{REALM}/users"

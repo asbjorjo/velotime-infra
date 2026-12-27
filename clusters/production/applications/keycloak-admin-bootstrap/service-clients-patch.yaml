@@ -23,6 +23,7 @@ spec:
                     [
                     {"clientId": "velotime.statistics.processor", "serviceAccount": "velotime:velotime-module-statistics-processor"},
                     {"clientId": "velotime.export.api", "serviceAccount": "velotime:velotime-module-export-api"},
+                    {"clientId": "velotime.challenges.api", "serviceAccount": "velotime:velotime-module-challenges-api"},
                     {"clientId": "velotime.webui.directory", "serviceAccount": "velotime:velotime-webui"},
                     {"clientId": "velotime.mcp.server", "serviceAccount": "velotime:velotime-mcp"}
                     ]

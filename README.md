@@ -1117,6 +1117,7 @@ The pinned Keycloak/operator release is `26.7.4`. Client management requires the
 | `velotime.statistics.processor` | Client credentials | `velotime-statistics-secret` |
 | `velotime.webui.directory` | Client credentials | `velotime-webui-directory-secret` |
 | `velotime.export.api` | Client credentials with the pod's service account token (`velotime-module-export-api`) | None |
+| `velotime.challenges.api` | Client credentials with the pod's service account token (`velotime-module-challenges-api`) | None |
 
 The WebUI only allows `https://development.veloti.me/signin-oidc` and
 `https://development.veloti.me/signout-callback-oidc` redirects, with
@@ -1248,6 +1249,18 @@ Receiver; `conditions-api` in `development.tfvars`). The development topology pa
 Terraform before Flux picks up the ExternalSecret change, or the missing vault key stalls the release. Production has the
 same identity (`conditions-api` in `production.tfvars`, federated in the production `keycloak-azure-federation`
 patch), created ahead of the chart bump that brings the Conditions module so its vault key exists first.
+
+#### Challenges
+
+VeloTimer's Challenges service (`module-challenges-api`) reads riders' scores from the Statistics API as the Keycloak
+client `velotime.challenges.api` (realm role `challenges-api`), bound to its pod's ServiceAccount. Its ExternalSecret
+reads only the usual database and cache credentials, so no vault key has to be created. The Secret, the client and the
+realm role are in the shared bases; the `keycloak-app-clients` job creates the role in an existing realm.
+
+Development runs it from the first VeloTimer `develop` chart that has the module. Its `existingSecret`, Keycloak identity
+and `challenges` migration domain are in the development HelmRelease patch, because an older chart's schema rejects the
+domain. Add them to production in the change that moves its chart to the first release with the module (2 replicas,
+192Mi / 512Mi like the other small APIs), and then move the shared part to the base.
 
 #### Strava Session Export
 
