@@ -110,6 +110,7 @@ class AppClientTests(unittest.TestCase):
                                  "serviceAccountsEnabled": True, "attributes": {"keep": "me"}}
         self.clients["svc-2"] = {"id": "svc-2", "clientId": "velotime.statistics.processor", "fullScopeAllowed": True}
         self.clients["svc-3"] = {"id": "svc-3", "clientId": "velotime.export.api", "fullScopeAllowed": True}
+        self.clients["svc-4"] = {"id": "svc-4", "clientId": "velotime.challenges.api", "fullScopeAllowed": True}
         pending = self.reconcile()
         self.assertTrue(self.clients["svc-1"]["fullScopeAllowed"])
         self.assertTrue(self.clients["svc-1"]["serviceAccountsEnabled"])

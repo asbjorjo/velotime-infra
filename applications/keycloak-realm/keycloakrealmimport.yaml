@@ -49,6 +49,8 @@ spec:
           description: Statistics processor service account; maps to timing.ownership.read (VeloTimer AccessRealmRoles)
         - name: export-api
           description: Export API service account; maps to statistics.sessions.export and notifications.send (VeloTimer AccessRealmRoles)
+        - name: challenges-api
+          description: Challenges API service account; maps to statistics.scores.read (VeloTimer AccessRealmRoles)
     defaultDefaultClientScopes:
       - profile
       - email

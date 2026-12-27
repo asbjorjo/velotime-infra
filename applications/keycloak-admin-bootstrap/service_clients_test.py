@@ -122,7 +122,7 @@ class ServiceClientTests(unittest.TestCase):
         self.add("export", "velotime.export.api")
         self.account_roles["account-stats"] = {"statistics-processor": self.roles["statistics-processor"]}
         pending = service_clients.ensure_service_account_roles(self.api, "token")
-        self.assertEqual(pending, ["velotime.webui.directory"])
+        self.assertEqual(pending, ["velotime.challenges.api", "velotime.webui.directory"])
         self.assertEqual(self.writes, [("POST", f"{service_clients.USERS_PATH}/account-export/role-mappings/realm",
                                         [self.roles["export-api"]])])
         service_clients.ensure_service_account_roles(self.api, "token")

@@ -1,0 +1,22 @@
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: velotime.challenges.api
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  realm: velotime
+  client:
+    displayName: VeloTime Challenges API
+    enabled: true
+    loginFlows:
+      - SERVICE_ACCOUNT
+    # No secret: the Challenges API signs in with its pod's service account token (VeloTimer
+    # docs/azure-workload-identity-plan.md, "Keycloak service clients"). The keycloak-app-clients CronJob
+    # (VELOTIME_SERVICE_CLIENT_ACCOUNTS) binds the client to ServiceAccount velotime-module-challenges-api.
+    auth:
+      method: federated-jwt
+    # The service reads riders' scores, private riders included, from Statistics (VeloTimer docs/guides/challenges.md);
+    # VeloTime maps statistics.scores.read from this role.
+    serviceAccountRoles:
+      - challenges-api

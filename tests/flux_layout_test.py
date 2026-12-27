@@ -501,6 +501,9 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertIn({"name": "velotime-secrets"}, dependencies)
         self.assertIn({"name": "velotime-db-grant"}, dependencies)
 
+    # Domains a cluster's chart has before the shared base lists them.
+    CLUSTER_MIGRATION_DOMAINS = {"challenges"}
+
     def test_schema_migrations_connect_directly_not_through_the_pool(self):
         release = next(
             resource for resource in self.workloads["velotime"]
@@ -510,7 +513,7 @@ class FluxLayoutTests(unittest.TestCase):
         self.assertEqual(set(domains), {
             "facilities", "statistics", "timing", "profiles", "notifications", "displays", "access", "export",
             "conditions",
-        })
+        } | self.CLUSTER_MIGRATION_DOMAINS)
         for domain, overrides in domains.items():
             with self.subTest(domain=domain):
                 self.assertEqual(overrides["existingSecret"], "velotime-migration-database")
@@ -539,6 +542,16 @@ class FluxLayoutTests(unittest.TestCase):
         for name in ("module-displays-api", "module-access-api"):
             with self.subTest(api=name):
                 self.assert_module_api_secret(release, name)
+
+    def test_challenges_api_reads_scores_as_its_own_keycloak_client(self):
+        release = next(
+            resource for resource in self.workloads["velotime"]
+            if resource["kind"] == "HelmRelease"
+        )
+        self.assert_module_api_secret(release, "module-challenges-api")
+        self.assertEqual(release["spec"]["values"]["module-challenges-api"]["keycloakIdentity"], {
+            "enabled": True, "scope": "velotime",
+        })
 
     def test_conditions_api_reads_the_met_contact_from_the_vault_only(self):
         release = next(
@@ -757,6 +770,7 @@ class FluxLayoutTests(unittest.TestCase):
         expected = {
             "velotime.statistics.processor": "statistics-processor",
             "velotime.export.api": "export-api",
+            "velotime.challenges.api": "challenges-api",
         }
         for client, role in expected.items():
             with self.subTest(client=client):
@@ -1593,6 +1607,13 @@ class ProductionFluxLayoutTests(StandaloneCollectorTests, FluxLayoutTests):
 
     CLUSTER = "clusters/production"
     ENVIRONMENT = "production"
+    # Its chart does not have the Challenges module yet, and would reject the values.
+    CLUSTER_MIGRATION_DOMAINS = set()
+    test_challenges_api_reads_scores_as_its_own_keycloak_client = None
+
+    def test_production_waits_for_a_chart_with_challenges(self):
+        self.assertNotIn("module-challenges-api", self.release("velotime")["spec"]["values"])
+
     WEBUI_HOST = "production.veloti.me"
     WEBUI_MEMORY_REQUEST = "384Mi"
     AUTH_HOST = "auth.veloti.me"
