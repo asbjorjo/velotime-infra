@@ -1257,10 +1257,9 @@ client `velotime.challenges.api` (realm role `challenges-api`), bound to its pod
 reads only the usual database and cache credentials, so no vault key has to be created. The Secret, the client and the
 realm role are in the shared bases; the `keycloak-app-clients` job creates the role in an existing realm.
 
-Development runs it from the first VeloTimer `develop` chart that has the module. Its `existingSecret`, Keycloak identity
-and `challenges` migration domain are in the development HelmRelease patch, because an older chart's schema rejects the
-domain. Add them to production in the change that moves its chart to the first release with the module (2 replicas,
-192Mi / 512Mi like the other small APIs), and then move the shared part to the base.
+Both clusters run it, production from VeloTimer 2.18.0 (2 replicas, 192Mi / 512Mi like the other small APIs). Its
+`existingSecret` and `challenges` migration domain are in the shared base, so a chart older than 2.18.0 no longer works
+with it: its schema rejects the domain. To go back to such a chart, revert the change that moved the tag as a whole.
 
 #### Strava Session Export
 

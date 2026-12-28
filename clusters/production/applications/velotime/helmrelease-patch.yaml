@@ -4,7 +4,8 @@ metadata:
   name: velotime
   namespace: flux-system
 spec:
-  # Seven migration Jobs (600 s deadline each) run as pre-upgrade hooks; a data migration can pass 10 minutes.
+  # The migration Jobs (one per module, deadline in migrationJobs below) run as pre-upgrade hooks; a data migration
+  # can pass 10 minutes.
   # The base keeps upgrade.remediation.retries: 3 with the default rollback, which is safe because releases
   # overlap under the expand/contract rule (VeloTimer production cluster plan, Part 2).
   timeout: 30m
@@ -204,6 +205,23 @@ spec:
         enabled: true
         keycloakClientId: velotime.azure.conditions-api
         serviceBusNamespace: velotime-production.servicebus.windows.net
+    # Challenges (VeloTimer 2.18.0, docs/guides/challenges.md): reads riders' scores from Statistics as the Keycloak
+    # client velotime.challenges.api, bound to the pod's ServiceAccount. Replicas share the work: one of them refreshes
+    # each challenge.
+    module-challenges-api:
+      replicaCount: 2
+      resources:
+        requests:
+          memory: 192Mi
+        limits:
+          memory: 512Mi
+      keycloakIdentity:
+        enabled: true
+        scope: velotime
+    # Index rebuilds on statistics_entry (9 GB of indexes in 2.18.0) can take longer than the chart's 600 s per Job. Kept
+    # below the release timeout above.
+    migrationJobs:
+      activeDeadlineSeconds: 1500
     # Processors: 1 replica with surge is enough; messages wait in Service Bus during a rollout. The replay lanes
     # scale from 0 with KEDA while a passing replay runs (needs a VeloTime tag with replay.autoscaling): both up to 3.
     # Both replay lanes request 512Mi with a 1Gi limit (2026-12-09: a full-history recompute of one busy transponder
