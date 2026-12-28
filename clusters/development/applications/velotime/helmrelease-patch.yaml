@@ -176,19 +176,14 @@ spec:
         requests:
           cpu: 5m
     # Challenges (VeloTimer docs/guides/challenges.md): reads riders' scores from Statistics as the Keycloak client
-    # velotime.challenges.api, bound to the pod's ServiceAccount. Its values stay here until production runs a chart
-    # with module-challenges-api: older charts' schema rejects the challenges migration domain.
+    # velotime.challenges.api, bound to the pod's ServiceAccount. The Secret and migration domain are in the shared base.
     module-challenges-api:
-      existingSecret: module-challenges-api
       keycloakIdentity:
         enabled: true
         scope: velotime
       resources:
         requests:
           cpu: 5m
-    migrationJobs:
-      domains:
-        challenges: {existingSecret: velotime-migration-database}
     # Atmospheric conditions (VeloTimer docs/atmospheric-conditions-plan.md). The Secret and migration domain are in the
     # shared base; the MET contact comes from it (Conditions__Met__Contact, vault secret velotime-met-contact).
     module-conditions-api:
