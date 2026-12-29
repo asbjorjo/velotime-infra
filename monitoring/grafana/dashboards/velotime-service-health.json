@@ -4036,7 +4036,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (k8s_container_name) (container_memory_working_set_bytes{deployment_environment_name=\"$env\",k8s_namespace_name=\"velotime\"} / on (k8s_pod_name, k8s_container_name) group_left k8s_container_memory_limit_bytes{deployment_environment_name=\"$env\",k8s_namespace_name=\"velotime\"})",
+          "expr": "max by (k8s_container_name) (container_memory_working_set_bytes{deployment_environment_name=\"$env\",k8s_namespace_name=\"velotime\"} / on (k8s_pod_name, k8s_container_name) group_left max by (k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes{deployment_environment_name=\"$env\",k8s_namespace_name=\"velotime\"}))",
           "legendFormat": "{{k8s_container_name}}"
         }
       ],
